@@ -18,30 +18,23 @@ save_hierarchical_outputs(testCase.TestData.trial, output_dir);
 end
 
 function testWritesExactlyTheRequiredFiles(testCase)
-expected = sort(["encrypted.stl", "master.stl", "metrics.csv", ...
-    "original.stl", "sufficient.stl", "transparent.stl", ...
-    "trial.mat"]);
-listing = dir(testCase.TestData.output_dir);
-actual = sort(string({listing(~[listing.isdir]).name}));
-
-verifyEqual(testCase, actual, expected);
+verifyEqual(testCase, output_names(testCase.TestData.output_dir), ...
+    managed_names());
 end
 
-function testStlFilesContainValidMeshes(testCase)
+function testStlFilesMatchCanonicalTrialFaces(testCase)
 trial = testCase.TestData.trial;
 states = ["original", "encrypted", "sufficient", ...
     "transparent", "master"];
-expected_face_count = size(trial.mesh.connectivity, 1);
 
 for state = states
     mesh = stlread(fullfile(testCase.TestData.output_dir, ...
         state + ".stl"));
-    verifyGreaterThan(testCase, size(mesh.Points, 1), 0);
-    verifyEqual(testCase, size(mesh.Points, 2), 3);
-    verifyEqual(testCase, size(mesh.ConnectivityList, 1), ...
-        expected_face_count);
-    verifyTrue(testCase, all(isfinite(mesh.Points), "all"));
-    verifyTrue(testCase, all(isfinite(mesh.ConnectivityList), "all"));
+    actual = canonical_faces(mesh.Points, mesh.ConnectivityList);
+    expected_points = double(single(trial.points.(state)));
+    expected = canonical_faces(expected_points, ...
+        trial.mesh.connectivity);
+    verifyEqual(testCase, actual, expected, "AbsTol", 1e-4);
 end
 end
 
@@ -61,46 +54,53 @@ for variable = string(expected.Properties.VariableNames(2:end))
 end
 end
 
-function testTrialMatContainsOnlyCompactVariables(testCase)
+function testTrialMatContainsOnlyRedactedPublicData(testCase)
+trial = testCase.TestData.trial;
 mat_path = fullfile(testCase.TestData.output_dir, "trial.mat");
 details = whos("-file", mat_path);
-actual_names = sort(string({details.name}));
-expected_names = sort(["config", "layer_seeds", "results", ...
-    "watermark"]);
+expected_names = sort(["public_config", "results"]);
 
-verifyEqual(testCase, actual_names, expected_names);
-loaded = load(mat_path, "config", "layer_seeds", "results", ...
-    "watermark");
-verifyEqual(testCase, sort(string(fieldnames(loaded))), ...
+verifyEqual(testCase, sort(string({details.name})), expected_names);
+saved = load(mat_path, "public_config", "results");
+verifyEqual(testCase, sort(string(fieldnames(saved))), ...
     sort(expected_names(:)));
-verifyEqual(testCase, loaded.config, testCase.TestData.trial.config);
-verifyEqual(testCase, loaded.results, testCase.TestData.trial.results);
-verifyEqual(testCase, loaded.watermark, ...
-    testCase.TestData.trial.watermark);
-verifyEqual(testCase, loaded.layer_seeds, ...
-    testCase.TestData.trial.config.layer_seeds);
+verifyEqual(testCase, saved.results, trial.results);
 
-excluded = ["layers", "shared", "WLUT", "client_packages", ...
-    "points"];
-verifyFalse(testCase, any(ismember(actual_names, excluded)));
+expected_fields = sort(["mesh_name"; "vertex_count"; "face_count"; ...
+    "L"; "Delta_num"; "Delta"; "T"; "S"; "md"; "len_skm"; ...
+    "num_vertex_w"; "sigma"]);
+verifyEqual(testCase, sort(string(fieldnames(saved.public_config))), ...
+    expected_fields);
+verifyEqual(testCase, saved.public_config.mesh_name, "jixie.stl");
+verifyFalse(testCase, isfile(saved.public_config.mesh_name));
+
+forbidden = ["watermark", "seed", "path", "output_dir", "WLUT", ...
+    "LUT", "layers", "shared", "client_packages", "points", ...
+    "radii", "key"];
+all_names = lower(string(fieldnames(saved.public_config)));
+for name = lower(forbidden)
+    verifyFalse(testCase, any(contains(all_names, name)));
+end
+
+public_numbers = [saved.public_config.L, ...
+    saved.public_config.Delta_num, saved.public_config.Delta, ...
+    saved.public_config.T, saved.public_config.S, ...
+    saved.public_config.md, saved.public_config.len_skm, ...
+    saved.public_config.num_vertex_w, ...
+    saved.public_config.sigma.master, ...
+    saved.public_config.sigma.trans, ...
+    saved.public_config.sigma.suff];
+secret_seeds = [trial.config.layer_seeds.master, ...
+    trial.config.layer_seeds.trans, trial.config.layer_seeds.suff, ...
+    trial.config.shared_seed, trial.config.user_seed];
+verifyFalse(testCase, any(ismember(public_numbers, secret_seeds)));
 end
 
 function testInvalidInputsFailBeforeCreatingOutputs(testCase)
 trial = testCase.TestData.trial;
-invalid_trials = cell(7, 1);
-invalid_trials{1} = rmfield(trial, "results");
-invalid_trials{2} = trial;
-invalid_trials{2}.points = rmfield(trial.points, "master");
-invalid_trials{3} = trial;
-invalid_trials{3}.points.master(1, 1) = NaN;
-invalid_trials{4} = trial;
-invalid_trials{4}.points.master = trial.points.master(1:end - 1, :);
-invalid_trials{5} = trial;
-invalid_trials{5}.mesh.connectivity(1, 1) = 0;
-invalid_trials{6} = trial;
-invalid_trials{6}.results = trial.results(:, 1:end - 1);
-invalid_trials{7} = trial;
-invalid_trials{7}.config = rmfield(trial.config, "layer_seeds");
+invalid_trials = basic_invalid_trials(trial);
+domain_invalid = domain_invalid_trials(trial);
+invalid_trials = [invalid_trials; domain_invalid];
 
 for index = 1:numel(invalid_trials)
     output_dir = tempname;
@@ -115,6 +115,148 @@ end
 verifyError(testCase, @() save_hierarchical_outputs( ...
     trial, ["first", "second"]), ...
     "hierarchical:InvalidOutputDirectory");
+end
+
+function testOverwriteReplacesManagedSetAndPreservesUnrelatedFiles(testCase)
+output_dir = tempname;
+cleanup = onCleanup(@() remove_directory(output_dir));
+trial = testCase.TestData.trial;
+save_hierarchical_outputs(trial, output_dir);
+write_text(fullfile(output_dir, "notes.txt"), "keep me");
+
+updated = trial;
+updated.points.master(:, 1) = updated.points.master(:, 1) + 0.125;
+updated.results.runtime_seconds(2) = ...
+    updated.results.runtime_seconds(2) + 1;
+save_hierarchical_outputs(updated, output_dir);
+
+verifyEqual(testCase, output_names(output_dir), ...
+    sort([managed_names(), "notes.txt"]));
+verifyEqual(testCase, string(fileread(fullfile(output_dir, ...
+    "notes.txt"))), "keep me");
+saved_metrics = readtable(fullfile(output_dir, "metrics.csv"), ...
+    "TextType", "string");
+verifyEqual(testCase, saved_metrics.runtime_seconds(2), ...
+    updated.results.runtime_seconds(2), "AbsTol", 1e-10);
+saved_master = stlread(fullfile(output_dir, "master.stl"));
+verifyEqual(testCase, canonical_faces(saved_master.Points, ...
+    saved_master.ConnectivityList), canonical_faces( ...
+    double(single(updated.points.master)), updated.mesh.connectivity), ...
+    "AbsTol", 1e-6);
+clear cleanup
+end
+
+function testStagingFailureLeavesExistingOutputsUntouched(testCase)
+output_dir = tempname;
+cleanup = onCleanup(@() remove_directory(output_dir));
+trial = testCase.TestData.trial;
+save_hierarchical_outputs(trial, output_dir);
+write_text(fullfile(output_dir, "notes.txt"), "keep me");
+
+delete(fullfile(output_dir, "metrics.csv"));
+mkdir(fullfile(output_dir, "metrics.csv"));
+snapshot_names = managed_names();
+snapshot_names(snapshot_names == "metrics.csv") = [];
+before = read_bytes(output_dir, snapshot_names);
+
+updated = trial;
+for state = ["original", "encrypted", "sufficient", ...
+        "transparent", "master"]
+    updated.points.(state)(:, 1) = updated.points.(state)(:, 1) + 1;
+end
+verifyError(testCase, @() save_hierarchical_outputs(updated, output_dir), ...
+    "hierarchical:OutputTransactionFailed");
+
+after = read_bytes(output_dir, snapshot_names);
+verifyEqual(testCase, after, before);
+verifyTrue(testCase, isfolder(fullfile(output_dir, "metrics.csv")));
+verifyEqual(testCase, string(fileread(fullfile(output_dir, ...
+    "notes.txt"))), "keep me");
+clear cleanup
+end
+
+function testDemoPreservesCallerPath(testCase)
+path_before = path;
+cleanup = onCleanup(@() path(path_before));
+evalc("run_hierarchical_demo();");
+verifyEqual(testCase, path, path_before);
+clear cleanup
+end
+
+function trials = basic_invalid_trials(trial)
+trials = cell(7, 1);
+trials{1} = rmfield(trial, "results");
+trials{2} = trial;
+trials{2}.points = rmfield(trial.points, "master");
+trials{3} = trial;
+trials{3}.points.master(1, 1) = NaN;
+trials{4} = trial;
+trials{4}.points.master = trial.points.master(1:end - 1, :);
+trials{5} = trial;
+trials{5}.mesh.connectivity(1, 1) = 0;
+trials{6} = trial;
+trials{6}.results = trial.results(:, 1:end - 1);
+trials{7} = trial;
+trials{7}.config = rmfield(trial.config, "layer_seeds");
+end
+
+function trials = domain_invalid_trials(trial)
+trials = repmat({trial}, 15, 1);
+trials{1}.results.mse(2) = -1;
+trials{2}.results.mae(2) = NaN;
+trials{3}.results.mse(1) = 1;
+trials{4}.results.snr_db(1) = NaN;
+trials{5}.results.snr_db(2) = Inf;
+trials{6}.results.watermark_accuracy(1) = 0;
+trials{7}.results.watermark_accuracy(2) = 1;
+trials{8}.results.watermark_accuracy(3) = 1.1;
+trials{9}.results.runtime_seconds(2) = -1;
+trials{10}.results.lut_bytes(2) = -1;
+trials{11}.watermark(1) = 0;
+trials{12}.watermark = char(trial.watermark + 65);
+trials{13}.results.runtime_seconds(2) = Inf;
+trials{14}.results.lut_bytes(3) = 0.5;
+trials{15}.results.watermark_accuracy(3) = NaN;
+end
+
+function names = managed_names()
+names = sort(["encrypted.stl", "master.stl", "metrics.csv", ...
+    "original.stl", "sufficient.stl", "transparent.stl", ...
+    "trial.mat"]);
+end
+
+function names = output_names(output_dir)
+listing = dir(output_dir);
+names = sort(string({listing(~[listing.isdir]).name}));
+end
+
+function canonical = canonical_faces(points, connectivity)
+face_count = size(connectivity, 1);
+canonical = zeros(face_count, 9);
+for index = 1:face_count
+    vertices = sortrows(double(points(connectivity(index, :), :)));
+    canonical(index, :) = reshape(vertices', 1, 9);
+end
+canonical = sortrows(canonical);
+end
+
+function values = read_bytes(output_dir, names)
+values = cell(size(names));
+for index = 1:numel(names)
+    file_id = fopen(fullfile(output_dir, names(index)), "r");
+    assert(file_id >= 0);
+    file_cleanup = onCleanup(@() fclose(file_id));
+    values{index} = fread(file_id, Inf, "*uint8");
+    clear file_cleanup
+end
+end
+
+function write_text(path, value)
+file_id = fopen(path, "w");
+assert(file_id >= 0);
+cleanup = onCleanup(@() fclose(file_id));
+fprintf(file_id, "%s", value);
+clear cleanup
 end
 
 function remove_directory(path)

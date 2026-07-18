@@ -22,11 +22,12 @@ The demo reads `jixie.stl` and writes exactly seven files under
 - `metrics.csv`
 - `trial.mat`
 
-`trial.mat` contains only `config`, `results`, `watermark`, and
-`layer_seeds`. The `metrics.csv` schema is ordered as `state`, `mse`, `mae`,
-`snr_db`, `watermark_accuracy`, `runtime_seconds`, and `lut_bytes`. Its rows
-are ordered as `original`, `encrypted`, `sufficient`, `transparent`, and
-`master`.
+`trial.mat` is the shareable, redacted record. It contains only `public_config`
+and `results`; it excludes the raw watermark, all seeds and keys, LUTs, client
+packages, mesh coordinates, and absolute host paths. The `metrics.csv` schema
+is ordered as `state`, `mse`, `mae`, `snr_db`, `watermark_accuracy`,
+`runtime_seconds`, and `lut_bytes`. Its rows are ordered as `original`,
+`encrypted`, `sufficient`, `transparent`, and `master`.
 
 The final layer standard deviations are `master = 0.05`, `trans = 0.05`, and
 `suff = 50`. Reproducibility seeds live in `default_hierarchical_config.m`:
@@ -38,6 +39,8 @@ seed is `config.user_seed = 3101`.
 Each `runtime_seconds` value is one observed per-trial latency sample. These
 values are not comparative benchmarks and are expected to vary between runs.
 The fixed MATLAB seeds are reproducibility controls, not cryptographic keys.
+They remain in the local source configuration for prototype repeatability but
+are deliberately omitted from the shareable result artifact.
 
 Client packages contain one composite DLUT and only the projection material
 needed by that access level. They omit individual ELUTs, `G`, `A`, `delta`,

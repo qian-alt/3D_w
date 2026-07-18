@@ -6,7 +6,9 @@
 - Layer seeds: `master = 1101`, `trans = 1102`, `suff = 1103`
 - Shared-material seed: `2101`
 - User/watermark seed: `3101`
-- Unchanged `main_clip` success rate: `0.9995`
+- Unchanged baseline observation: one stochastic `main_clip.m` execution on
+  `caotai.stl` produced success rate `0.9995` across `50` trials with clipping
+  ratio `0.5`. This is not a result from the deterministic `jixie.stl` demo.
 
 ## Observed Demo Results
 
