@@ -89,6 +89,7 @@ verifyError(testCase, @() build_composite_dlut(overflow_layers, ...
 end
 
 function testProjectionMatchesExplicitLoop(testCase)
+rng_cleanup = preserve_rng();
 rng(17);
 r_in = randn(7, 1);
 lut = randn(20, 1);
@@ -109,6 +110,7 @@ end
 actual = apply_lut_projection(r_in, lut, SKm, SD_w, S);
 verifyEqual(testCase, actual, expected, "AbsTol", 1e-12);
 verifyTrue(testCase, all(isfinite(actual)));
+clear rng_cleanup
 end
 
 function testProjectionValidatesDimensions(testCase)
@@ -168,6 +170,7 @@ end
 end
 
 function testProjectedCancellation(testCase)
+rng_cleanup = preserve_rng();
 rng(7);
 r = randn(8, 1);
 SD_w = randn(8, 4);
@@ -194,6 +197,7 @@ expected_master = apply_lut_projection(r, W, SKm, SD_w, S);
 verifyEqual(testCase, actual_suff, expected_suff, "AbsTol", 1e-10);
 verifyEqual(testCase, actual_trans, expected_trans, "AbsTol", 1e-10);
 verifyEqual(testCase, actual_master, expected_master, "AbsTol", 1e-10);
+clear rng_cleanup
 end
 
 function testClientPackageContainsOnlyClientFields(testCase)
@@ -219,11 +223,19 @@ verifyEqual(testCase, sort(string(fieldnames(package.parameters))), ...
     sort(parameter_fields));
 
 for name = projection_fields'
-    verifyEqual(testCase, package.projection.(name), shared.(name));
+    if name ~= "key_skm"
+        verifyEqual(testCase, package.projection.(name), shared.(name));
+    end
 end
 for name = parameter_fields'
     verifyEqual(testCase, package.parameters.(name), config.(name));
 end
+
+expected_keys = shared.key_skm(1:shared.repeat_t + 1);
+terminal_secrets = shared.key_skm(shared.repeat_t + 2:end);
+verifyEqual(testCase, package.projection.key_skm, expected_keys);
+verifyFalse(testCase, ...
+    any(ismember(package.projection.key_skm, terminal_secrets)));
 
 owner_fields = ["G", "A", "index_sd", "delta"];
 verifyFalse(testCase, any(isfield(package, owner_fields)));
@@ -262,6 +274,51 @@ verifyError(testCase, @() build_client_package( ...
     "hierarchical:InvalidConfig");
 end
 
+function testClientPackageRejectsInconsistentMaterial(testCase)
+[layers, WLUT] = valid_luts();
+[shared, config] = valid_package_inputs();
+
+bad_config = config;
+bad_config.T = config.T + 1;
+verify_invalid_material(testCase, layers, WLUT, shared, bad_config);
+
+bad_shared = shared;
+bad_shared.index_G = shared.index_G(1:end-1);
+verify_invalid_material(testCase, layers, WLUT, bad_shared, config);
+
+bad_config = config;
+bad_config.md = config.md + 1;
+verify_invalid_material(testCase, layers, WLUT, shared, bad_config);
+
+bad_shared = shared;
+bad_shared.SD_w = shared.SD_w(1:end-1, :);
+verify_invalid_material(testCase, layers, WLUT, bad_shared, config);
+
+bad_shared = shared;
+bad_shared.repeat_t = shared.repeat_t + 1;
+verify_invalid_material(testCase, layers, WLUT, bad_shared, config);
+
+bad_shared = shared;
+bad_shared.index_th = [1, 1, 3, 4];
+verify_invalid_material(testCase, layers, WLUT, bad_shared, config);
+
+bad_shared = shared;
+bad_shared.key_skm = shared.key_skm(1:shared.repeat_t);
+verify_invalid_material(testCase, layers, WLUT, bad_shared, config);
+
+bad_config = config;
+bad_config.L = 0;
+verify_invalid_material(testCase, layers, WLUT, shared, bad_config);
+
+bad_config = config;
+bad_config.S = 1.5;
+verify_invalid_material(testCase, layers, WLUT, shared, bad_config);
+
+bad_config = config;
+bad_config.md = [config.md, config.md];
+verify_invalid_material(testCase, layers, WLUT, shared, bad_config);
+end
+
 function [layers, WLUT] = valid_luts()
 layers = struct("master", (1:4)', "trans", (5:8)', "suff", (9:12)');
 WLUT = (13:16)';
@@ -280,8 +337,20 @@ changed = values;
 changed(1) = replacement;
 end
 
+function cleanup = preserve_rng()
+previous_rng = rng;
+cleanup = onCleanup(@() rng(previous_rng));
+end
+
+function verify_invalid_material(testCase, layers, WLUT, shared, config)
+verifyError(testCase, @() build_client_package( ...
+    "master", layers, WLUT, shared, config), ...
+    "hierarchical:InvalidClientMaterial");
+end
+
 function [shared, config] = valid_package_inputs()
-shared = struct("key_skm", [101; 102; 103], "index_G", (1:4)', ...
+shared = struct("key_skm", [101; 102; 900001; 900002], ...
+    "index_G", (1:4)', ...
     "SD_w", eye(4, 2), "index_th", [4, 3, 2, 1], ...
     "repeat_t", 1, "num_vertices", 4, "G", eye(4), ...
     "A", eye(2), "index_sd", [1, 2], "delta", zeros(2, 1));
