@@ -101,6 +101,10 @@ for metric_name = ["mse", "mae"]
     verifyGreaterThan(testCase, values(3), values(4));
     verifyGreaterThan(testCase, values(4), values(5));
 end
+verifyGreaterThan(testCase, diff(trial.results.snr_db(2:5)), ...
+    0.3 * ones(3, 1));
+verifyGreaterThan(testCase, -diff(trial.results.mse(2:5)), ...
+    0.001 * ones(3, 1));
 
 verifyTrue(testCase, any(trial.points.sufficient ~= ...
     trial.points.transparent, "all"));
@@ -110,21 +114,19 @@ verifyTrue(testCase, any(trial.points.sufficient ~= ...
     trial.points.master, "all"));
 
 verifyEqual(testCase, sort(string(fieldnames(trial.client_packages))), ...
-    sort(levels'));
+    sort(levels)');
 for level = levels
     package = trial.client_packages.(level);
     verifyEqual(testCase, package.access_level, level);
     verifySize(testCase, package.composite_DLUT, [trial.config.T, 1]);
     verifyEqual(testCase, numel(package.projection.key_skm), ...
         trial.shared.repeat_t + 1);
-    terminal_keys = trial.shared.key_skm( ...
-        trial.shared.repeat_t + 2:end);
-    verifyFalse(testCase, any(ismember( ...
-        package.projection.key_skm, terminal_keys)));
+    verifyEqual(testCase, package.projection.key_skm, ...
+        trial.shared.key_skm(1:trial.shared.repeat_t + 1));
 
     package_fields = string(fieldnames(package));
     verifyFalse(testCase, any(ismember(package_fields, ...
-        ["ELUT", "master", "trans", "suff"])));
+        ["ELUT", "master", "trans", "suff", "radii"])));
     verifyFalse(testCase, any(contains(package_fields, "ELUT")));
     verifyFalse(testCase, any(isfield(package.projection, ...
         ["G", "A", "index_sd", "delta"])));
@@ -137,6 +139,32 @@ verifyEqual(testCase, trial.results.runtime_seconds(1), 0);
 verifyGreaterThanOrEqual(testCase, trial.results.runtime_seconds, ...
     zeros(5, 1));
 verifyTrue(testCase, all(isfinite(trial.results.runtime_seconds)));
+end
+
+function testDefaultTrialReturnsPositiveRadii(testCase)
+trial = testCase.TestData.first;
+states = ["original"; "encrypted"; "sufficient"; ...
+    "transparent"; "master"];
+
+verifyEqual(testCase, sort(string(fieldnames(trial.radii))), ...
+    sort(states));
+for state = states'
+    radii = trial.radii.(state);
+    verifySize(testCase, radii, [8614, 1]);
+    verifyTrue(testCase, all(isfinite(radii)));
+    verifyGreaterThan(testCase, radii, zeros(8614, 1));
+end
+end
+
+function testLutBytesRemainDoubleForIntegerT(testCase)
+config = testCase.TestData.fixed_config;
+config.T = uint16(3000);
+
+trial = run_hierarchical_trial(config);
+
+verifyClass(testCase, trial.results.lut_bytes, "double");
+verifyEqual(testCase, trial.results.lut_bytes, ...
+    [72000; 0; 24000; 24000; 24000]);
 end
 
 function testMasterMatchesOneWatermarkBaseline(testCase)
@@ -164,6 +192,7 @@ verifyEqual(testCase, first.layers, second.layers);
 verifyEqual(testCase, first.shared, second.shared);
 verifyEqual(testCase, first.watermark, second.watermark);
 verifyEqual(testCase, first.WLUT, second.WLUT);
+verifyEqual(testCase, first.radii, second.radii);
 verifyEqual(testCase, first.points, second.points);
 verifyEqual(testCase, first.client_packages, second.client_packages);
 verifyEqual(testCase, first.results(:, 1:5), second.results(:, 1:5));
