@@ -16,6 +16,14 @@ if ~(ischar(config.mesh_path) || ...
         "Mesh does not exist: %s", string(config.mesh_path));
 end
 
+valid_output_dir = (isstring(config.output_dir) && ...
+    isscalar(config.output_dir)) || ...
+    (ischar(config.output_dir) && isrow(config.output_dir));
+if ~valid_output_dir
+    error("hierarchical:InvalidOutputDir", ...
+        "Output directory must be a scalar string or row char vector.");
+end
+
 integer_names = ["L", "Delta_num", "T", "S", "md", "len_skm", ...
     "num_vertex_w", "shared_seed", "user_seed"];
 for name = integer_names
@@ -25,19 +33,7 @@ for name = integer_names
     end
 end
 
-seed_names = ["master", "trans", "suff"];
-has_layer_seeds = isstruct(config.layer_seeds) && isscalar(config.layer_seeds) && ...
-    all(isfield(config.layer_seeds, seed_names));
-if ~has_layer_seeds
-    error("hierarchical:InvalidIntegerParameter", ...
-        "Counts and seeds must be finite positive integers.");
-end
-for name = seed_names
-    if ~is_positive_integer_scalar(config.layer_seeds.(name))
-        error("hierarchical:InvalidIntegerParameter", ...
-            "Counts and seeds must be finite positive integers.");
-    end
-end
+validate_layer_seeds(config.layer_seeds);
 
 if ~(config.L <= config.len_skm && config.len_skm <= config.md && ...
         config.md < config.num_vertex_w)
@@ -70,6 +66,31 @@ valid = isnumeric(value) && isreal(value) && isscalar(value) && ...
     isfinite(value) && value > 0 && value == floor(value);
 end
 
+function validate_layer_seeds(seeds)
+names = ["master", "trans", "suff"];
+valid_structure = isstruct(seeds) && isscalar(seeds) && ...
+    all(isfield(seeds, names));
+if ~valid_structure
+    error("hierarchical:InvalidIntegerParameter", ...
+        "Layer seeds must be integers from 1 through 2^32-1.");
+end
+
+values = zeros(1, numel(names));
+for index = 1:numel(names)
+    value = seeds.(names(index));
+    if ~is_positive_integer_scalar(value) || value > 2^32 - 1
+        error("hierarchical:InvalidIntegerParameter", ...
+            "Layer seeds must be integers from 1 through 2^32-1.");
+    end
+    values(index) = value;
+end
+
+if numel(unique(values)) ~= numel(values)
+    error("hierarchical:DuplicateLayerSeeds", ...
+        "Layer seeds must be distinct.");
+end
+end
+
 function valid = has_valid_sigma_order(sigma)
 names = ["master", "trans", "suff"];
 valid = isstruct(sigma) && isscalar(sigma) && all(isfield(sigma, names));
@@ -77,8 +98,17 @@ if ~valid
     return;
 end
 
-values = [sigma.master, sigma.trans, sigma.suff];
-valid = isnumeric(values) && isreal(values) && numel(values) == 3 && ...
-    all(isfinite(values)) && values(1) > 0 && ...
+values = zeros(1, numel(names));
+for index = 1:numel(names)
+    value = sigma.(names(index));
+    if ~(isnumeric(value) && isreal(value) && isscalar(value) && ...
+            isfinite(value))
+        valid = false;
+        return;
+    end
+    values(index) = value;
+end
+
+valid = values(1) > 0 && ...
     values(1) <= values(2) && values(2) <= values(3);
 end
