@@ -92,6 +92,22 @@ verifyError(testCase, @() generate_layer_luts( ...
     "hierarchical:InvalidSigmaOrder");
 end
 
+function testNonfiniteSigmaFields(testCase)
+field_names = ["master", "trans"];
+invalid_values = {NaN, Inf};
+
+for index = 1:numel(field_names)
+    config = default_hierarchical_config();
+    config.sigma.(field_names(index)) = invalid_values{index};
+
+    verifyError(testCase, @() validate_hierarchical_config(config), ...
+        "hierarchical:InvalidSigmaOrder");
+    verifyError(testCase, @() generate_layer_luts( ...
+        config.T, config.sigma, config.layer_seeds), ...
+        "hierarchical:InvalidSigmaOrder");
+end
+end
+
 function testDuplicateLayerSeeds(testCase)
 config = default_hierarchical_config();
 config.layer_seeds.suff = config.layer_seeds.master;
@@ -146,14 +162,26 @@ end
 
 function testSeedLocality(testCase)
 config = default_hierarchical_config();
-first = generate_layer_luts(config.T, config.sigma, config.layer_seeds);
-changed_seeds = config.layer_seeds;
-changed_seeds.suff = changed_seeds.suff + 1;
-second = generate_layer_luts(config.T, config.sigma, changed_seeds);
+names = ["master", "trans", "suff"];
+baseline = generate_layer_luts(config.T, config.sigma, config.layer_seeds);
 
-verifyEqual(testCase, first.master, second.master);
-verifyEqual(testCase, first.trans, second.trans);
-verifyNotEqual(testCase, first.suff, second.suff);
+for changed_index = 1:numel(names)
+    changed_seeds = config.layer_seeds;
+    changed_name = names(changed_index);
+    changed_seeds.(changed_name) = changed_seeds.(changed_name) + 100;
+    changed = generate_layer_luts(config.T, config.sigma, changed_seeds);
+
+    for observed_index = 1:numel(names)
+        observed_name = names(observed_index);
+        if observed_index == changed_index
+            verifyNotEqual(testCase, baseline.(observed_name), ...
+                changed.(observed_name));
+        else
+            verifyEqual(testCase, baseline.(observed_name), ...
+                changed.(observed_name));
+        end
+    end
+end
 end
 
 function testInvalidOutputDir(testCase)
@@ -162,4 +190,27 @@ config.output_dir = ["first", "second"];
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
     "hierarchical:InvalidOutputDir");
+end
+
+function testOutOfRangeSharedSeed(testCase)
+config = default_hierarchical_config();
+config.shared_seed = 2^40;
+
+verifyError(testCase, @() validate_hierarchical_config(config), ...
+    "hierarchical:InvalidIntegerParameter");
+end
+
+function testOutOfRangeUserSeed(testCase)
+config = default_hierarchical_config();
+config.user_seed = 2^40;
+
+verifyError(testCase, @() validate_hierarchical_config(config), ...
+    "hierarchical:InvalidIntegerParameter");
+end
+
+function testNonscalarConfig(testCase)
+config = repmat(default_hierarchical_config(), 1, 2);
+
+verifyError(testCase, @() validate_hierarchical_config(config), ...
+    "hierarchical:InvalidConfig");
 end

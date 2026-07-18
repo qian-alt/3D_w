@@ -1,4 +1,9 @@
 function validate_hierarchical_config(config)
+if ~isstruct(config) || ~isscalar(config)
+    error("hierarchical:InvalidConfig", ...
+        "Config must be a scalar struct.");
+end
+
 required = ["mesh_path", "L", "Delta_num", "Delta", "T", "S", ...
     "md", "len_skm", "num_vertex_w", "sigma", "layer_seeds", ...
     "shared_seed", "user_seed", "output_dir"];
@@ -30,6 +35,14 @@ for name = integer_names
     if ~is_positive_integer_scalar(config.(name))
         error("hierarchical:InvalidIntegerParameter", ...
             "Counts and seeds must be finite positive integers.");
+    end
+end
+
+rng_seed_names = ["shared_seed", "user_seed"];
+for name = rng_seed_names
+    if config.(name) > 2^32 - 1
+        error("hierarchical:InvalidIntegerParameter", ...
+            "RNG seeds must be integers from 1 through 2^32-1.");
     end
 end
 
