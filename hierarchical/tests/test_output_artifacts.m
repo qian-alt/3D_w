@@ -72,7 +72,11 @@ expected_fields = sort(["mesh_name"; "vertex_count"; "face_count"; ...
 verifyEqual(testCase, sort(string(fieldnames(saved.public_config))), ...
     expected_fields);
 verifyEqual(testCase, saved.public_config.mesh_name, "jixie.stl");
-verifyFalse(testCase, isfile(saved.public_config.mesh_name));
+[mesh_folder, mesh_stem, mesh_extension] = fileparts( ...
+    saved.public_config.mesh_name);
+verifyEqual(testCase, string(mesh_folder), "");
+verifyEqual(testCase, string(mesh_stem) + string(mesh_extension), ...
+    saved.public_config.mesh_name);
 
 forbidden = ["watermark", "seed", "path", "output_dir", "WLUT", ...
     "LUT", "layers", "shared", "client_packages", "points", ...
@@ -175,10 +179,85 @@ verifyEqual(testCase, string(fileread(fullfile(output_dir, ...
 clear cleanup
 end
 
+function testMidCommitFailureRestoresManagedOutputs(testCase)
+output_dir = string(tempname);
+stage_dir = string(tempname);
+cleanup = onCleanup(@() remove_directories([output_dir, stage_dir]));
+trial = testCase.TestData.trial;
+save_hierarchical_outputs(trial, output_dir);
+write_text(fullfile(output_dir, "notes.txt"), "keep me");
+before = read_bytes(output_dir, managed_names());
+
+updated = trial;
+updated.results.runtime_seconds(2) = ...
+    updated.results.runtime_seconds(2) + 1;
+save_hierarchical_outputs(updated, stage_dir);
+move_count = 0;
+verifyError(testCase, @() replace_managed_outputs( ...
+    stage_dir, output_dir, managed_names(), @injected_move), ...
+    "hierarchical:OutputTransactionFailed");
+
+verifyEqual(testCase, read_bytes(output_dir, managed_names()), before);
+verifyEqual(testCase, string(fileread(fullfile(output_dir, ...
+    "notes.txt"))), "keep me");
+clear cleanup
+
+    function injected_move(source, destination)
+        move_count = move_count + 1;
+        if move_count == 10
+            error("hierarchical:InjectedMoveFailure", ...
+                "Injected promotion failure.");
+        end
+        move_file(source, destination);
+    end
+end
+
+function testFailedRollbackRetainsBackup(testCase)
+output_dir = string(tempname);
+stage_dir = string(tempname);
+cleanup = onCleanup(@() remove_directories([output_dir, stage_dir]));
+trial = testCase.TestData.trial;
+save_hierarchical_outputs(trial, output_dir);
+save_hierarchical_outputs(trial, stage_dir);
+move_count = 0;
+caught = [];
+try
+    replace_managed_outputs(stage_dir, output_dir, managed_names(), ...
+        @injected_move);
+catch exception
+    caught = exception;
+end
+
+verifyNotEmpty(testCase, caught);
+verifyEqual(testCase, string(caught.identifier), ...
+    "hierarchical:OutputTransactionFailed");
+match = regexp(caught.message, ...
+    'Backup retained at "([^"]+)"', "tokens", "once");
+verifyNotEmpty(testCase, match);
+backup_dir = string(match{1});
+backup_cleanup = onCleanup(@() remove_directory(backup_dir));
+verifyTrue(testCase, isfolder(backup_dir));
+verifyTrue(testCase, isfile(fullfile(backup_dir, "master.stl")));
+clear backup_cleanup cleanup
+
+    function injected_move(source, destination)
+        move_count = move_count + 1;
+        if any(move_count == [10, 12])
+            error("hierarchical:InjectedMoveFailure", ...
+                "Injected promotion or rollback failure.");
+        end
+        move_file(source, destination);
+    end
+end
+
 function testDemoPreservesCallerPath(testCase)
 path_before = path;
-cleanup = onCleanup(@() path(path_before));
-evalc("run_hierarchical_demo();");
+output_dir = tempname;
+cleanup = onCleanup(@() restore_path_and_remove_output( ...
+    path_before, output_dir));
+config = default_hierarchical_config();
+config.output_dir = output_dir;
+evalc("run_hierarchical_demo(config);");
 verifyEqual(testCase, path, path_before);
 clear cleanup
 end
@@ -234,8 +313,12 @@ function canonical = canonical_faces(points, connectivity)
 face_count = size(connectivity, 1);
 canonical = zeros(face_count, 9);
 for index = 1:face_count
-    vertices = sortrows(double(points(connectivity(index, :), :)));
-    canonical(index, :) = reshape(vertices', 1, 9);
+    vertices = double(points(connectivity(index, :), :));
+    cycles = [reshape(vertices([1, 2, 3], :)', 1, 9); ...
+        reshape(vertices([2, 3, 1], :)', 1, 9); ...
+        reshape(vertices([3, 1, 2], :)', 1, 9)];
+    cycles = sortrows(cycles);
+    canonical(index, :) = cycles(1, :);
 end
 canonical = sortrows(canonical);
 end
@@ -257,6 +340,22 @@ assert(file_id >= 0);
 cleanup = onCleanup(@() fclose(file_id));
 fprintf(file_id, "%s", value);
 clear cleanup
+end
+
+function move_file(source, destination)
+[success, message] = movefile(source, destination, "f");
+assert(success, message);
+end
+
+function restore_path_and_remove_output(path_before, output_dir)
+path(path_before);
+remove_directory(output_dir);
+end
+
+function remove_directories(paths)
+for directory = paths
+    remove_directory(directory);
+end
 end
 
 function remove_directory(path)

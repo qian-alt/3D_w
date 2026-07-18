@@ -22,7 +22,7 @@ ensure_directory(stage_dir);
 stage_cleanup = onCleanup(@() remove_directory(stage_dir));
 try
     write_staged_outputs(trial, stage_dir);
-    commit_staged_outputs(stage_dir, output_dir);
+    replace_managed_outputs(stage_dir, output_dir, managed_names());
 catch exception
     if exception.identifier == "hierarchical:OutputTransactionFailed"
         rethrow(exception);
@@ -72,110 +72,6 @@ public_config = struct( ...
     "len_skm", trial.config.len_skm, ...
     "num_vertex_w", trial.config.num_vertex_w, ...
     "sigma", trial.config.sigma);
-end
-
-function commit_staged_outputs(stage_dir, output_dir)
-names = managed_names();
-if isfolder(output_dir)
-    for name = names
-        target = fullfile(output_dir, name);
-        if isfolder(target)
-            transaction_error("Managed output path is a directory: %s", ...
-                target);
-        end
-    end
-end
-
-parent_dir = string(fileparts(output_dir));
-if strlength(parent_dir) == 0
-    parent_dir = string(pwd);
-end
-backup_dir = string(tempname(parent_dir));
-ensure_directory(backup_dir);
-backup_cleanup = onCleanup(@() remove_directory(backup_dir));
-
-created_output_dir = false;
-if ~isfolder(output_dir)
-    ensure_directory(output_dir);
-    created_output_dir = true;
-end
-moved_old = false(size(names));
-moved_new = false(size(names));
-try
-    for index = 1:numel(names)
-        target = fullfile(output_dir, names(index));
-        if isfile(target)
-            move_checked(target, fullfile(backup_dir, names(index)));
-            moved_old(index) = true;
-        end
-    end
-    for index = 1:numel(names)
-        move_checked(fullfile(stage_dir, names(index)), ...
-            fullfile(output_dir, names(index)));
-        moved_new(index) = true;
-    end
-catch exception
-    rollback_message = rollback_outputs(output_dir, backup_dir, names, ...
-        moved_old, moved_new, created_output_dir);
-    wrapped = MException("hierarchical:OutputTransactionFailed", ...
-        "Managed output replacement failed.%s", rollback_message);
-    wrapped = addCause(wrapped, exception);
-    throw(wrapped);
-end
-clear backup_cleanup
-end
-
-function rollback_message = rollback_outputs(output_dir, backup_dir, ...
-        names, moved_old, moved_new, created_output_dir)
-rollback_errors = strings(2 * numel(names) + 1, 1);
-rollback_error_count = 0;
-for index = find(moved_new)
-    target = fullfile(output_dir, names(index));
-    try
-        if isfile(target)
-            delete(target);
-        end
-    catch exception
-        rollback_error_count = rollback_error_count + 1;
-        rollback_errors(rollback_error_count) = string(exception.message);
-    end
-end
-for index = find(moved_old)
-    source = fullfile(backup_dir, names(index));
-    target = fullfile(output_dir, names(index));
-    try
-        if isfile(source)
-            move_checked(source, target);
-        end
-    catch exception
-        rollback_error_count = rollback_error_count + 1;
-        rollback_errors(rollback_error_count) = string(exception.message);
-    end
-end
-if created_output_dir
-    try
-        listing = dir(output_dir);
-        if isempty(listing(~ismember({listing.name}, {'.', '..'})))
-            rmdir(output_dir);
-        end
-    catch exception
-        rollback_error_count = rollback_error_count + 1;
-        rollback_errors(rollback_error_count) = string(exception.message);
-    end
-end
-if rollback_error_count == 0
-    rollback_message = " Previous managed outputs were restored.";
-else
-    rollback_message = " Rollback also reported: " + ...
-        strjoin(rollback_errors(1:rollback_error_count), " | ");
-end
-end
-
-function move_checked(source, destination)
-[success, message] = movefile(source, destination, "f");
-if ~success
-    error("hierarchical:OutputMoveFailed", "%s", message);
-end
 end
 
 function names = managed_names()
@@ -310,10 +206,6 @@ if any(~isfinite(results.lut_bytes)) || any(results.lut_bytes < 0) || ...
         any(results.lut_bytes ~= floor(results.lut_bytes))
     invalid_trial("LUT storage values must be finite nonnegative integers.");
 end
-end
-
-function transaction_error(message, varargin)
-error("hierarchical:OutputTransactionFailed", message, varargin{:});
 end
 
 function invalid_trial(message)
