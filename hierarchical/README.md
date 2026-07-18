@@ -1,0 +1,45 @@
+# Hierarchical Composite LUT Prototype
+
+This module demonstrates three traceable visual-access levels on top of the
+2026 dual-protection code. The original `main*.m` scripts and supporting
+baseline MATLAB functions remain unchanged.
+
+From the repository root, run:
+
+```matlab
+addpath("hierarchical");
+trial = run_hierarchical_demo();
+```
+
+The demo reads `jixie.stl` and writes exactly seven files under
+`hierarchical/results/jixie_default`:
+
+- `original.stl`
+- `encrypted.stl`
+- `sufficient.stl`
+- `transparent.stl`
+- `master.stl`
+- `metrics.csv`
+- `trial.mat`
+
+`trial.mat` contains only `config`, `results`, `watermark`, and
+`layer_seeds`. The `metrics.csv` schema is ordered as `state`, `mse`, `mae`,
+`snr_db`, `watermark_accuracy`, `runtime_seconds`, and `lut_bytes`. Its rows
+are ordered as `original`, `encrypted`, `sufficient`, `transparent`, and
+`master`.
+
+The final layer standard deviations are `master = 0.05`, `trans = 0.05`, and
+`suff = 50`. Reproducibility seeds live in `default_hierarchical_config.m`:
+the layer seeds are `config.layer_seeds.master = 1101`,
+`config.layer_seeds.trans = 1102`, and `config.layer_seeds.suff = 1103`; the
+shared-material seed is `config.shared_seed = 2101`; and the watermark/user
+seed is `config.user_seed = 3101`.
+
+Each `runtime_seconds` value is one observed per-trial latency sample. These
+values are not comparative benchmarks and are expected to vary between runs.
+The fixed MATLAB seeds are reproducibility controls, not cryptographic keys.
+
+Client packages contain one composite DLUT and only the projection material
+needed by that access level. They omit individual ELUTs, `G`, `A`, `delta`,
+and terminal owner keys. SHA-3/AES key derivation, secure client delivery,
+attack evaluation, and a multi-object study are outside this prototype.
