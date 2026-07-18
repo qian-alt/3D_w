@@ -169,6 +169,35 @@ verifyError(testCase, ...
 verifyEqual(testCase, config, original_config);
 end
 
+function testGroupedProjectionNormalizesIntegerConfig(testCase)
+config = struct("L", uint8(1), "Delta", 1, ...
+    "T", uint8(16), "S", uint8(16), "md", uint8(16), ...
+    "len_skm", uint8(1), "num_vertex_w", uint8(17), ...
+    "shared_seed", uint8(99));
+original_config = config;
+shared = generate_shared_material(34, config);
+r = 900 + (1:34)';
+lut = linspace(-1, 1, 16)';
+double_config = config;
+dimension_fields = ["L", "T", "S", "md", "len_skm", ...
+    "num_vertex_w", "Delta"];
+for name = dimension_fields
+    double_config.(name) = double(double_config.(name));
+end
+
+expected = apply_grouped_lut( ...
+    r, lut, shared, double_config, false);
+actual = apply_grouped_lut(r, lut, shared, config, false);
+restored = apply_grouped_lut( ...
+    actual, -lut, shared, config, false);
+
+verifySize(testCase, actual, [34, 1]);
+verifyTrue(testCase, all(isfinite(actual)));
+verifyEqual(testCase, actual, expected, "AbsTol", 1e-10);
+verifyEqual(testCase, restored, r, "AbsTol", 1e-10);
+verifyEqual(testCase, config, original_config);
+end
+
 function testGroupedApplicationIsFiniteAndRestoresCallerRng(testCase)
 [shared, config, r, lut] = grouped_inputs();
 rng_cleanup = preserve_rng(); %#ok<NASGU>

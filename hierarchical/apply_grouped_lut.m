@@ -7,8 +7,10 @@ if nargin ~= 5 || ...
         "add_zero_quantization must be a scalar logical.");
 end
 
-validate_config(config);
-validate_projection_material(shared, config);
+[L, T, S, md, len_skm, num_vertex_w, Delta] = ...
+    validate_config(config);
+validate_projection_material( ...
+    shared, L, T, S, md, num_vertex_w);
 if ~is_finite_real_vector(r_in)
     invalid_grouped_material( ...
         "Input radii must be a finite real numeric vector.");
@@ -17,12 +19,12 @@ if numel(r_in) ~= shared.num_vertices
     error("hierarchical:RadiusLengthMismatch", ...
         "Radius length must match shared.num_vertices.");
 end
-if ~is_finite_real_vector(lut) || numel(lut) ~= config.T
+if ~is_finite_real_vector(lut) || numel(lut) ~= T
     invalid_grouped_material( ...
         "LUT must be a finite real vector with T entries.");
 end
 if add_zero_quantization
-    validate_owner_material(shared, config);
+    validate_owner_material(shared, num_vertex_w, len_skm);
 end
 
 r_in = double(r_in(:));
@@ -32,32 +34,32 @@ cleanup = onCleanup(@() rng(previous_rng));
 r_out = r_in;
 
 for group = 1:shared.repeat_t
-    first = (group - 1) * config.num_vertex_w + 1;
-    last = group * config.num_vertex_w;
+    first = (group - 1) * num_vertex_w + 1;
+    last = group * num_vertex_w;
     vertex_index = shared.index_th(first:last);
     r_group = r_in(vertex_index);
-    SKm = SKm_Gen(shared.index_G, config.md, config.len_skm, ...
-        config.S, config.T, config.L, shared.key_skm(group));
+    SKm = SKm_Gen(shared.index_G, md, len_skm, ...
+        S, T, L, shared.key_skm(group));
     projected = apply_lut_projection( ...
-        r_group, lut, SKm, shared.SD_w, config.S);
+        r_group, lut, SKm, shared.SD_w, S);
     if add_zero_quantization
         correction = water_embed_c(r_group, shared.A, ...
-            config.Delta, shared.delta(:, group));
+            Delta, shared.delta(:, group));
         projected = projected + correction;
     end
     r_out(vertex_index) = projected;
 end
 
-remainder_first = shared.repeat_t * config.num_vertex_w + 1;
+remainder_first = shared.repeat_t * num_vertex_w + 1;
 if remainder_first <= shared.num_vertices
     vertex_index = shared.index_th(remainder_first:end);
     r_group = r_in(vertex_index);
-    SKm = SKm_Gen(shared.index_G, config.md, config.len_skm, ...
-        config.S, config.T, config.L, ...
+    SKm = SKm_Gen(shared.index_G, md, len_skm, ...
+        S, T, L, ...
         shared.key_skm(shared.repeat_t + 1));
     r_out(vertex_index) = apply_lut_projection( ...
         r_group, lut, SKm, ...
-        shared.SD_w(1:numel(r_group), :), config.S);
+        shared.SD_w(1:numel(r_group), :), S);
 end
 
 if any(~isfinite(r_out))
@@ -67,7 +69,8 @@ end
 clear cleanup
 end
 
-function validate_config(config)
+function [L, T, S, md, len_skm, num_vertex_w, Delta] = ...
+        validate_config(config)
 required = ["L", "Delta", "T", "S", "md", "len_skm", ...
     "num_vertex_w"];
 if ~(isstruct(config) && isscalar(config))
@@ -81,21 +84,33 @@ end
 
 integer_fields = ["L", "T", "S", "md", "len_skm", "num_vertex_w"];
 for name = integer_fields
-    if ~is_positive_integer_scalar(config.(name))
+    value = config.(name);
+    if ~is_positive_integer_scalar(value) || ...
+            value > flintmax("double")
         invalid_grouped_material( ...
-            "Config dimensions must be finite positive integers.");
+            "Config dimensions must be supported positive integers.");
     end
 end
-if ~is_positive_scalar(config.Delta) || ...
-        ~(config.L <= config.len_skm && ...
-        config.len_skm <= config.md && ...
-        config.md < config.num_vertex_w) || ...
-        config.T < config.L * config.S
+if ~is_positive_scalar(config.Delta)
+    invalid_grouped_material("Delta must be a finite positive scalar.");
+end
+
+L = double(config.L);
+T = double(config.T);
+S = double(config.S);
+md = double(config.md);
+len_skm = double(config.len_skm);
+num_vertex_w = double(config.num_vertex_w);
+Delta = double(config.Delta);
+
+if ~(L <= len_skm && len_skm <= md && md < num_vertex_w) || ...
+        T < L * S
     invalid_grouped_material("Config dimensions are inconsistent.");
 end
 end
 
-function validate_projection_material(shared, config)
+function validate_projection_material( ...
+        shared, L, T, S, md, num_vertex_w)
 required = ["key_skm", "index_G", "SD_w", "index_th", ...
     "repeat_t", "num_vertices"];
 if ~(isstruct(shared) && isscalar(shared))
@@ -110,26 +125,26 @@ end
 
 if ~is_nonnegative_integer_scalar(shared.repeat_t) || ...
         ~is_positive_integer_scalar(shared.num_vertices) || ...
-        shared.num_vertices < config.num_vertex_w || ...
+        shared.num_vertices < num_vertex_w || ...
         shared.repeat_t ~= floor( ...
-        shared.num_vertices / config.num_vertex_w)
+        shared.num_vertices / num_vertex_w)
     invalid_grouped_material("Shared grouping counts are inconsistent.");
 end
 if ~is_finite_real_vector(shared.index_G) || ...
-        numel(shared.index_G) ~= config.T || ...
+        numel(shared.index_G) ~= T || ...
         any(shared.index_G ~= floor(shared.index_G)) || ...
-        any(shared.index_G < 1) || any(shared.index_G > config.L)
+        any(shared.index_G < 1) || any(shared.index_G > L)
     invalid_grouped_material("index_G is malformed.");
 end
 assignment_counts = accumarray( ...
-    double(shared.index_G(:)), 1, [config.L, 1]);
-if any(assignment_counts < config.S)
+    double(shared.index_G(:)), 1, [L, 1]);
+if any(assignment_counts < S)
     invalid_grouped_material( ...
         "index_G has insufficient assignments for SKm generation.");
 end
 if ~is_finite_real_matrix(shared.SD_w) || ...
         ~isequal(size(shared.SD_w), ...
-        [config.num_vertex_w, config.md])
+        [num_vertex_w, md])
     invalid_grouped_material("SD_w dimensions do not match config.");
 end
 if ~is_positive_integer_vector(shared.index_th) || ...
@@ -146,19 +161,19 @@ if ~is_positive_integer_vector(shared.key_skm) || ...
 end
 end
 
-function validate_owner_material(shared, config)
+function validate_owner_material(shared, num_vertex_w, len_skm)
 if ~isfield(shared, "A") || ~isfield(shared, "delta")
     invalid_grouped_material( ...
         "Owner material requires A and delta.");
 end
 if ~is_finite_real_matrix(shared.A) || ...
         ~isequal(size(shared.A), ...
-        [config.num_vertex_w, config.len_skm])
+        [num_vertex_w, len_skm])
     invalid_grouped_material("A dimensions do not match config.");
 end
 if ~is_finite_real_matrix(shared.delta) || ...
         ~isequal(size(shared.delta), ...
-        [config.len_skm, shared.repeat_t])
+        [len_skm, shared.repeat_t])
     invalid_grouped_material("delta dimensions do not match groups.");
 end
 end
