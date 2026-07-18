@@ -16,24 +16,27 @@ if ~(ischar(config.mesh_path) || ...
         "Mesh does not exist: %s", string(config.mesh_path));
 end
 
-count_values = [config.L, config.Delta_num, config.T, config.S, ...
-    config.md, config.len_skm, config.num_vertex_w];
+integer_names = ["L", "Delta_num", "T", "S", "md", "len_skm", ...
+    "num_vertex_w", "shared_seed", "user_seed"];
+for name = integer_names
+    if ~is_positive_integer_scalar(config.(name))
+        error("hierarchical:InvalidIntegerParameter", ...
+            "Counts and seeds must be finite positive integers.");
+    end
+end
+
 seed_names = ["master", "trans", "suff"];
 has_layer_seeds = isstruct(config.layer_seeds) && isscalar(config.layer_seeds) && ...
     all(isfield(config.layer_seeds, seed_names));
-if has_layer_seeds
-    layer_seed_values = [config.layer_seeds.master, ...
-        config.layer_seeds.trans, config.layer_seeds.suff];
-else
-    layer_seed_values = [];
-end
-integer_values = [count_values, layer_seed_values, ...
-    config.shared_seed, config.user_seed];
-if ~has_layer_seeds || ~isnumeric(integer_values) || ...
-        ~isreal(integer_values) || any(~isfinite(integer_values)) || ...
-        any(integer_values <= 0) || any(integer_values ~= floor(integer_values))
+if ~has_layer_seeds
     error("hierarchical:InvalidIntegerParameter", ...
         "Counts and seeds must be finite positive integers.");
+end
+for name = seed_names
+    if ~is_positive_integer_scalar(config.layer_seeds.(name))
+        error("hierarchical:InvalidIntegerParameter", ...
+            "Counts and seeds must be finite positive integers.");
+    end
 end
 
 if ~(config.L <= config.len_skm && config.len_skm <= config.md && ...
@@ -60,6 +63,11 @@ if ~isnumeric(config.Delta) || ~isscalar(config.Delta) || ...
     error("hierarchical:InvalidDelta", ...
         "Delta must equal 10/Delta_num.");
 end
+end
+
+function valid = is_positive_integer_scalar(value)
+valid = isnumeric(value) && isreal(value) && isscalar(value) && ...
+    isfinite(value) && value > 0 && value == floor(value);
 end
 
 function valid = has_valid_sigma_order(sigma)

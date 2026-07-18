@@ -20,6 +20,8 @@ second = generate_layer_luts(config.T, config.sigma, config.layer_seeds);
 verifyEqual(testCase, before, after);
 verifyEqual(testCase, first, second);
 verifySize(testCase, first.master, [config.T, 1]);
+verifySize(testCase, first.trans, [config.T, 1]);
+verifySize(testCase, first.suff, [config.T, 1]);
 verifyNotEqual(testCase, first.master, first.trans);
 verifyNotEqual(testCase, first.master, first.suff);
 verifyNotEqual(testCase, first.trans, first.suff);
@@ -43,4 +45,20 @@ config.T = config.L * config.S - 1;
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
     "hierarchical:InsufficientLutAssignments");
+end
+
+function testNonnumericCount(testCase)
+config = default_hierarchical_config();
+config.L = "bad";
+
+verifyError(testCase, @() validate_hierarchical_config(config), ...
+    "hierarchical:InvalidIntegerParameter");
+end
+
+function testNonscalarSeed(testCase)
+config = default_hierarchical_config();
+config.shared_seed = [1, 2];
+
+verifyError(testCase, @() validate_hierarchical_config(config), ...
+    "hierarchical:InvalidIntegerParameter");
 end
