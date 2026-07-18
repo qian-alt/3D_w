@@ -27,6 +27,36 @@ verifyTrue(testCase, all(isfinite(state.points), "all"));
 verifyTrue(testCase, all(isfinite([state.r; state.theta; state.phi])));
 end
 
+function testJixiePreprocessingMatchesOriginalMainSamples(testCase)
+state = preprocess_mesh(testCase.TestData.mesh_path);
+vertex_index = [1, 100, 1000, 8614];
+face_index = [1, 100, 1000, size(state.connectivity, 1)];
+expected_r = [1075.64843056175; 1078.6660233037; ...
+    1071.75471917534; 1036.64754741935];
+expected_theta = [0.836033092570897; 0.836637925786197; ...
+    1.28141656924842; 0.800401546911273];
+expected_phi = [0.761148007564602; 0.759069346434256; ...
+    0.995148283860331; 0.821141906022179];
+expected_points = [ ...
+    577.874401718077, 550.505644629608, 721.127074266293; ...
+    580.959032459890, 551.145178533530, 722.665887262112; ...
+    559.181404252980, 861.649665445559, 305.833597320219; ...
+    506.907054389946, 544.504449612729, 721.940634770060];
+expected_connectivity = [1, 2, 3; 108, 89, 107; ...
+    685, 686, 683; 8558, 8561, 8559];
+
+verifyEqual(testCase, state.r(vertex_index), expected_r, ...
+    "AbsTol", 1e-9);
+verifyEqual(testCase, state.theta(vertex_index), expected_theta, ...
+    "AbsTol", 1e-9);
+verifyEqual(testCase, state.phi(vertex_index), expected_phi, ...
+    "AbsTol", 1e-9);
+verifyEqual(testCase, state.points(vertex_index, :), expected_points, ...
+    "AbsTol", 1e-9);
+verifyEqual(testCase, state.connectivity(face_index, :), ...
+    expected_connectivity);
+end
+
 function testMissingAndUnreadableMeshErrorsAreNamed(testCase)
 missing_path = fullfile(testCase.TestData.repo_dir, "missing-task3.stl");
 verifyError(testCase, @() preprocess_mesh(missing_path), ...
@@ -126,6 +156,19 @@ verifyError(testCase, @() generate_shared_material(40.5, config), ...
     "hierarchical:InvalidSharedConfig");
 end
 
+function testIntegerCountsDoNotSaturateAssignmentProduct(testCase)
+config = struct("L", uint8(16), "Delta", 1, ...
+    "T", uint8(255), "S", uint8(16), "md", uint8(16), ...
+    "len_skm", uint8(16), "num_vertex_w", uint8(17), ...
+    "shared_seed", uint8(99));
+original_config = config;
+
+verifyError(testCase, ...
+    @() generate_shared_material(uint8(16), config), ...
+    "hierarchical:InsufficientLutAssignments");
+verifyEqual(testCase, config, original_config);
+end
+
 function testGroupedApplicationIsFiniteAndRestoresCallerRng(testCase)
 [shared, config, r, lut] = grouped_inputs();
 rng_cleanup = preserve_rng(); %#ok<NASGU>
@@ -146,6 +189,45 @@ projected = apply_grouped_lut(r, lut, shared, config, false);
 restored = apply_grouped_lut(projected, -lut, shared, config, false);
 
 verifyEqual(testCase, restored, r, "AbsTol", 1e-10);
+end
+
+function testGroupedProjectionMatchesIndependentBaselineLoop(testCase)
+[shared, config, r, lut] = grouped_inputs();
+rng_cleanup = preserve_rng(); %#ok<NASGU>
+actual = apply_grouped_lut(r, lut, shared, config, false);
+expected = r;
+covered = false(size(r));
+
+verifyEqual(testCase, shared.repeat_t, 2);
+for group = 1:shared.repeat_t
+    first = (group - 1) * config.num_vertex_w + 1;
+    last = group * config.num_vertex_w;
+    vertex_index = shared.index_th(first:last);
+    SKm = SKm_Gen(shared.index_G, config.md, config.len_skm, ...
+        config.S, config.T, config.L, shared.key_skm(group));
+    expected_group = original_loop_projection( ...
+        r(vertex_index), lut, SKm, shared.SD_w, config.S);
+    expected(vertex_index) = expected_group;
+    covered(vertex_index) = true;
+    verifyEqual(testCase, actual(vertex_index), expected_group, ...
+        "AbsTol", 1e-10);
+end
+
+remainder_first = shared.repeat_t * config.num_vertex_w + 1;
+vertex_index = shared.index_th(remainder_first:end);
+verifyEqual(testCase, numel(vertex_index), 8);
+SKm = SKm_Gen(shared.index_G, config.md, config.len_skm, ...
+    config.S, config.T, config.L, ...
+    shared.key_skm(shared.repeat_t + 1));
+expected_remainder = original_loop_projection( ...
+    r(vertex_index), lut, SKm, ...
+    shared.SD_w(1:numel(vertex_index), :), config.S);
+expected(vertex_index) = expected_remainder;
+covered(vertex_index) = true;
+verifyEqual(testCase, actual(vertex_index), expected_remainder, ...
+    "AbsTol", 1e-10);
+verifyTrue(testCase, all(covered));
+verifyEqual(testCase, actual, expected, "AbsTol", 1e-10);
 end
 
 function testClientProjectionMaterialWorksWithoutOwnerFields(testCase)
@@ -252,6 +334,19 @@ verifyError(testCase, @() apply_grouped_lut( ...
     "hierarchical:InvalidGroupedMaterial");
 end
 
+function testGroupedErrorAfterRngMutationRestoresCallerState(testCase)
+[shared, config, r, ~] = grouped_inputs();
+explosive_lut = realmax("double") * ones(config.T, 1);
+rng_cleanup = preserve_rng(); %#ok<NASGU>
+rng(9274, "twister");
+before = rng;
+
+verifyError(testCase, @() apply_grouped_lut( ...
+    r, explosive_lut, shared, config, false), ...
+    "hierarchical:InvalidProjectionInput");
+verifyEqual(testCase, rng, before);
+end
+
 function [shared, config, r, lut] = grouped_inputs()
 config = small_config();
 shared = generate_shared_material(40, config);
@@ -263,6 +358,19 @@ function config = small_config()
 config = struct("L", 4, "Delta", 1, "T", 64, "S", 2, ...
     "md", 8, "len_skm", 4, "num_vertex_w", 16, ...
     "shared_seed", 99);
+end
+
+function projected = original_loop_projection(r_group, lut, SKm, SD_w, S)
+projected = r_group;
+md = size(SD_w, 2);
+for dimension = 1:md
+    pad = 0;
+    for assignment = 1:S
+        skm_index = (dimension - 1) * S + assignment;
+        pad = pad + lut(SKm(skm_index));
+    end
+    projected = projected + pad * SD_w(:, dimension);
+end
 end
 
 function cleanup = preserve_rng()

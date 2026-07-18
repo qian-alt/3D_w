@@ -15,9 +15,11 @@ end
 integer_fields = ["L", "T", "S", "md", "len_skm", ...
     "num_vertex_w", "shared_seed"];
 for name = integer_fields
-    if ~is_positive_integer_scalar(config.(name))
+    value = config.(name);
+    if ~is_positive_integer_scalar(value) || ...
+            (name ~= "shared_seed" && value > flintmax("double"))
         error("hierarchical:InvalidSharedConfig", ...
-            "Shared counts and seeds must be finite positive integers.");
+            "Shared counts and seeds must be supported positive integers.");
     end
 end
 if config.shared_seed > 2^32 - 1
@@ -25,47 +27,56 @@ if config.shared_seed > 2^32 - 1
         "shared_seed must be an integer from 1 through 2^32-1.");
 end
 if ~is_positive_integer_scalar(num_vertices) || ...
+        num_vertices > flintmax("double") || ...
         ~is_positive_scalar(config.Delta)
     error("hierarchical:InvalidSharedConfig", ...
         "Vertex count must be an integer and Delta must be positive.");
 end
-if ~(config.L <= config.len_skm && config.len_skm <= config.md && ...
-        config.md < config.num_vertex_w)
+
+L = double(config.L);
+T = double(config.T);
+S = double(config.S);
+md = double(config.md);
+len_skm = double(config.len_skm);
+num_vertex_w = double(config.num_vertex_w);
+shared_seed = double(config.shared_seed);
+num_vertices = double(num_vertices);
+Delta = double(config.Delta);
+
+if ~(L <= len_skm && len_skm <= md && md < num_vertex_w)
     error("hierarchical:InvalidDimensions", ...
         "Expected L <= len_skm <= md < num_vertex_w.");
 end
-if config.T < config.L * config.S
+if T < L * S
     error("hierarchical:InsufficientLutAssignments", ...
         "T must be at least L*S.");
 end
-if num_vertices < config.num_vertex_w
+if num_vertices < num_vertex_w
     error("hierarchical:MeshTooSmall", ...
         "Mesh must contain at least num_vertex_w vertices.");
 end
 
 previous_rng = rng;
 cleanup = onCleanup(@() rng(previous_rng));
-rng(config.shared_seed, "twister");
+rng(shared_seed, "twister");
 
 missing = 1;
-index_G = zeros(config.T, 1);
+index_G = zeros(T, 1);
 while ~isempty(missing)
-    G = zeros(config.T, config.L);
-    for index = 1:config.T
-        column = randi([1, config.L]);
+    G = zeros(T, L);
+    for index = 1:T
+        column = randi([1, L]);
         G(index, column) = 1;
         index_G(index) = column;
     end
-    missing = find(sum(G, 1) < config.S, 1);
+    missing = find(sum(G, 1) < S, 1);
 end
 
-repeat_t = floor(num_vertices / config.num_vertex_w);
-[SD_w, A, index_sd] = SD_gen( ...
-    config.num_vertex_w, config.md, config.len_skm);
+repeat_t = floor(num_vertices / num_vertex_w);
+[SD_w, A, index_sd] = SD_gen(num_vertex_w, md, len_skm);
 key_skm = randi([1, 1000000], repeat_t + 3, 1);
 rng(key_skm(repeat_t + 3));
-delta = config.Delta * rand(config.len_skm, repeat_t) ...
-    - config.Delta / 2;
+delta = Delta * rand(len_skm, repeat_t) - Delta / 2;
 rng(key_skm(repeat_t + 2));
 index_th = randperm(num_vertices);
 
