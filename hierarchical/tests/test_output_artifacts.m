@@ -119,11 +119,23 @@ end
 verifyError(testCase, @() save_hierarchical_outputs( ...
     trial, ["first", "second"]), ...
     "hierarchical:InvalidOutputDirectory");
+verifyError(testCase, @() save_hierarchical_outputs( ...
+    trial, tempname, 0), ...
+    "hierarchical:InvalidReplacePolicy");
+verifyError(testCase, @() save_hierarchical_outputs( ...
+    trial, tempname, [true, false]), ...
+    "hierarchical:InvalidReplacePolicy");
+verifyError(testCase, @() save_hierarchical_outputs( ...
+    trial, tempname, false, false), ...
+    "hierarchical:InvalidReplacePolicy");
 end
 
 function testOverwriteReplacesManagedSetAndPreservesUnrelatedFiles(testCase)
 output_dir = tempname;
-cleanup = onCleanup(@() remove_directory(output_dir));
+strict_existing_dir = string(tempname);
+strict_new_dir = string(tempname);
+cleanup = onCleanup(@() remove_directories( ...
+    [string(output_dir), strict_existing_dir, strict_new_dir]));
 trial = testCase.TestData.trial;
 save_hierarchical_outputs(trial, output_dir);
 write_text(fullfile(output_dir, "notes.txt"), "keep me");
@@ -147,6 +159,22 @@ verifyEqual(testCase, canonical_faces(saved_master.Points, ...
     saved_master.ConnectivityList), canonical_faces( ...
     double(single(updated.points.master)), updated.mesh.connectivity), ...
     "AbsTol", 1e-6);
+
+[created, message] = mkdir(strict_existing_dir);
+assert(created, message);
+sentinel_path = fullfile(strict_existing_dir, "original.stl");
+sentinel = uint8([0, 17, 34, 255]);
+write_bytes(sentinel_path, sentinel);
+names_before = output_names(strict_existing_dir);
+verifyError(testCase, @() save_hierarchical_outputs( ...
+    updated, strict_existing_dir, false), ...
+    "hierarchical:OutputTransactionFailed");
+verifyEqual(testCase, output_names(strict_existing_dir), names_before);
+sentinel_after = read_bytes(strict_existing_dir, "original.stl");
+verifyEqual(testCase, sentinel_after{1}, sentinel(:));
+
+save_hierarchical_outputs(updated, strict_new_dir, false);
+verifyEqual(testCase, output_names(strict_new_dir), managed_names());
 clear cleanup
 end
 
@@ -182,7 +210,10 @@ end
 function testMidCommitFailureRestoresManagedOutputs(testCase)
 output_dir = string(tempname);
 stage_dir = string(tempname);
-cleanup = onCleanup(@() remove_directories([output_dir, stage_dir]));
+strict_output_dir = string(tempname);
+strict_stage_dir = string(tempname);
+cleanup = onCleanup(@() remove_directories( ...
+    [output_dir, stage_dir, strict_output_dir, strict_stage_dir]));
 trial = testCase.TestData.trial;
 save_hierarchical_outputs(trial, output_dir);
 write_text(fullfile(output_dir, "notes.txt"), "keep me");
@@ -200,6 +231,18 @@ verifyError(testCase, @() replace_managed_outputs( ...
 verifyEqual(testCase, read_bytes(output_dir, managed_names()), before);
 verifyEqual(testCase, string(fileread(fullfile(output_dir, ...
     "notes.txt"))), "keep me");
+
+save_hierarchical_outputs(updated, strict_stage_dir);
+strict_move_count = 0;
+strict_sentinel = uint8([255, 34, 17, 0]);
+verifyError(testCase, @() replace_managed_outputs( ...
+    strict_stage_dir, strict_output_dir, managed_names(), ...
+    @injected_strict_move, false), ...
+    "hierarchical:OutputTransactionFailed");
+verifyTrue(testCase, isfolder(strict_output_dir));
+verifyEqual(testCase, output_names(strict_output_dir), "original.stl");
+sentinel_after = read_bytes(strict_output_dir, "original.stl");
+verifyEqual(testCase, sentinel_after{1}, strict_sentinel(:));
 clear cleanup
 
     function injected_move(source, destination)
@@ -209,6 +252,20 @@ clear cleanup
                 "Injected promotion failure.");
         end
         move_file(source, destination);
+    end
+
+    function injected_strict_move(source, destination)
+        assert(isfile(destination), ...
+            "Strict promotion must reserve its destination.");
+        destination_details = dir(destination);
+        assert(destination_details.bytes == 0, ...
+            "Strict promotion reservation must be empty.");
+        strict_move_count = strict_move_count + 1;
+        move_file(source, destination);
+        if strict_move_count == 1
+            write_bytes(fullfile(strict_output_dir, "original.stl"), ...
+                strict_sentinel);
+        end
     end
 end
 
@@ -339,6 +396,14 @@ file_id = fopen(path, "w");
 assert(file_id >= 0);
 cleanup = onCleanup(@() fclose(file_id));
 fprintf(file_id, "%s", value);
+clear cleanup
+end
+
+function write_bytes(path, value)
+file_id = fopen(path, "wb");
+assert(file_id >= 0);
+cleanup = onCleanup(@() fclose(file_id));
+fwrite(file_id, value, "uint8");
 clear cleanup
 end
 

@@ -25,7 +25,8 @@ user_seed = 3101;
 mesh_path = fullfile(repo_dir, "jixie.stl");
 output_dir = fullfile(hierarchical_dir, "results", "jixie_default");
 output_override = string(getenv("HIERARCHICAL_OUTPUT_DIR"));
-if strlength(output_override) > 0
+using_output_override = strlength(output_override) > 0;
+if using_output_override
     if isfile(output_override) || isfolder(output_override)
         error("hierarchical:UnsafeOutputOverride", ...
             "HIERARCHICAL_OUTPUT_DIR must name a nonexisting path.");
@@ -279,4 +280,8 @@ disp(results);
 mesh_for_output = struct("connectivity", ConnectivityList);
 trial_for_output = struct("config", config, "mesh", mesh_for_output, ...
     "points", points, "results", results, "watermark", w);
-save_hierarchical_outputs(trial_for_output, output_dir);
+if using_output_override
+    save_hierarchical_outputs(trial_for_output, output_dir, false);
+else
+    save_hierarchical_outputs(trial_for_output, output_dir);
+end

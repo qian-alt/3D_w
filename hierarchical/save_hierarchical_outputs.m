@@ -1,5 +1,13 @@
-function save_hierarchical_outputs(trial, output_dir)
-if nargin ~= 2 || ~is_scalar_path(output_dir)
+function save_hierarchical_outputs(trial, output_dir, varargin)
+if nargin == 2
+    replace_existing = true;
+elseif nargin == 3 && islogical(varargin{1}) && isscalar(varargin{1})
+    replace_existing = varargin{1};
+else
+    error("hierarchical:InvalidReplacePolicy", ...
+        "Replace policy must be supplied as one scalar logical value.");
+end
+if ~is_scalar_path(output_dir)
     error("hierarchical:InvalidOutputDirectory", ...
         "Output directory must be a nonempty scalar path.");
 end
@@ -22,7 +30,8 @@ ensure_directory(stage_dir);
 stage_cleanup = onCleanup(@() remove_directory(stage_dir));
 try
     write_staged_outputs(trial, stage_dir);
-    replace_managed_outputs(stage_dir, output_dir, managed_names());
+    replace_managed_outputs(stage_dir, output_dir, managed_names(), ...
+        replace_existing);
 catch exception
     if exception.identifier == "hierarchical:OutputTransactionFailed"
         rethrow(exception);
