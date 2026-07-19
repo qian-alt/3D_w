@@ -11,6 +11,24 @@ addpath("hierarchical");
 trial = run_hierarchical_demo();
 ```
 
+## Student-facing original-style script
+
+From the repository root, run:
+
+```matlab
+run("hierarchical/main_hierarchical.m")
+```
+
+This script follows the original `main.m` style and leaves the three ELUTs,
+`G`/`index_G`, projection materials `SD_w`/`A`/`index_sd`, SKm keys,
+`delta`, the vertex permutation, the watermark and `WLUT`, three composite
+DLUTs, encrypted/decrypted radii and points, extracted watermarks and
+accuracies, and the metrics table in the current MATLAB workspace. Use
+`main_hierarchical.m` for line-by-line study and debugging; use
+`run_hierarchical_demo()` for compact, validated programmatic execution and
+saving. By default, outputs go to `hierarchical/results/jixie_default`; files
+are staged before the managed output set is replaced.
+
 The demo reads `jixie.stl` and writes exactly seven files under
 `hierarchical/results/jixie_default`:
 
