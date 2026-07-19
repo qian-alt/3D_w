@@ -1,228 +1,281 @@
-# Clear Hierarchical Function API Design
+# Original-Style Hierarchical MATLAB Demo Design
 
 ## 1. Purpose
 
-Refactor the hierarchical composite-LUT prototype so its MATLAB file layout
-resembles the original research code: one clearly named function per algorithm
-step. A student should be able to understand the full workflow by reading the
-function names and the short orchestration in `run_hierarchical_trial.m`.
+Add a student-facing implementation of the three-level composite-LUT prototype
+that follows the style of the original MATLAB research code. One script shows
+the complete algorithm in execution order, while small `*_Gen.m` functions
+generate individual algorithm materials such as LUTs and mapping matrices.
 
-This is a behavior-preserving refactor. It does not change the three-layer LUT
-algebra, random seeds, sigma values, client boundary, metrics, generated files,
-or original baseline code.
+The new code must make intermediate variables visible in the MATLAB workspace
+for line-by-line study, debugging, screenshots, and research reporting.
 
-## 2. Placement and Compatibility
+This is a behavior-preserving addition. It does not replace the tested
+`run_hierarchical_trial.m` workflow, change the three-level formulas, retune
+parameters, or modify original baseline files.
 
-All new functions live in `hierarchical/` and use a common `Hier_` prefix so
-they appear together in MATLAB's file browser. Original files such as
-`SD_gen.m`, `SKm_Gen.m`, `water_embed_c.m`, and `detection.m` remain unchanged.
+## 2. Placement
 
-Existing validated lower-level functions remain in place. The new functions
-form a readable algorithm-facing API over those lower-level operations instead
-of duplicating their matrix calculations or validation logic.
-
-## 3. New Algorithm-Facing Functions
-
-### `Hier_ELUT_Gen.m`
-
-Interface:
-
-```matlab
-[layers, encryption_lut] = Hier_ELUT_Gen(config)
-```
-
-Responsibilities:
-
-- Generate deterministic `E_master`, `E_trans`, and `E_suff` through
-  `generate_layer_luts`.
-- Return their sum as `encryption_lut`.
-- Reject malformed layer parameters through the existing validation path.
-
-### `Hier_Shared_Gen.m`
-
-Interface:
-
-```matlab
-shared = Hier_Shared_Gen(num_vertices, config)
-```
-
-Responsibilities:
-
-- Generate the common `G`, `index_G`, `SD_w`, `A`, `index_sd`, `key_skm`,
-  `delta`, `index_th`, and grouping counts.
-- Preserve the requirement that all three ELUT layers use the same projection
-  and SKm structure.
-- Delegate generation to `generate_shared_material`.
-
-### `Hier_Encrypt.m`
-
-Interface:
-
-```matlab
-[r_encrypted, runtime_seconds] = ...
-    Hier_Encrypt(r_original, encryption_lut, shared, config)
-```
-
-Responsibilities:
-
-- Apply the summed encryption LUT once through `apply_grouped_lut`.
-- Enable zero-message ST-DM correction only for this encryption call.
-- Measure encryption latency.
-- Reject nonfinite or nonpositive encrypted radii.
-
-### `Hier_WLUT_Gen.m`
-
-Interface:
-
-```matlab
-[watermark, WLUT] = Hier_WLUT_Gen(shared, config)
-```
-
-Responsibilities:
-
-- Generate a deterministic `L`-element `-1/+1` user watermark from
-  `config.user_seed` without changing the caller's global RNG state.
-- Compute `WLUT = Delta/(4*S) * G * watermark`.
-- Validate the watermark alphabet and WLUT dimensions.
-
-### `Hier_DLUT_Gen.m`
-
-Interface:
-
-```matlab
-package = Hier_DLUT_Gen(access_level, layers, WLUT, shared, config)
-```
-
-Responsibilities:
-
-- Generate the approved personalized composite DLUT for `sufficient`,
-  `transparent`, or `master` access.
-- Return the existing minimal client package produced by
-  `build_client_package`.
-- Never expose individual ELUTs, layer seeds, owner-only dither, detector
-  matrices, or terminal owner keys.
-
-The formulas remain:
+All new files live in `hierarchical/`:
 
 ```text
-D_suff   = -E_suff + W_user
-D_trans  = -(E_suff + E_trans) + W_user
-D_master = -(E_suff + E_trans + E_master) + W_user
+hierarchical/main_hierarchical.m
+hierarchical/ELUT_3L_Gen.m
+hierarchical/G_Gen.m
+hierarchical/WLUT_Gen.m
+hierarchical/DLUT_3L_Gen.m
 ```
 
-### `Hier_Decrypt.m`
+The teaching script directly reuses these original root-level functions:
+
+```text
+ELUT_Gen.m
+SD_gen.m
+SKm_Gen.m
+SKm_w_Gen.m
+water_embed_c.m
+detection.m
+Dire_corr.m
+```
+
+The existing robust functions under `hierarchical/` remain available for
+validation, automated tests, artifact saving, and result comparison.
+
+## 3. Main Teaching Script
+
+`main_hierarchical.m` is a MATLAB script, not a function. It starts with
+`clc; clear;` and uses `%%` sections matching the original `main.m` style:
+
+```text
+%% Parameters
+%% Load 3D object
+%% PCA preprocessing
+%% Spherical coordinates
+%% Generate three E-LUTs
+%% Generate G and index_G
+%% Generate projection directions
+%% Generate SKm keys, delta and vertex permutation
+%% One-time encryption
+%% Generate user watermark and W-LUT
+%% Generate three composite D-LUTs
+%% Sufficient-level decryption
+%% Transparent-level decryption
+%% Master-level decryption
+%% Watermark detection
+%% Quality evaluation
+%% Save results
+```
+
+The script keeps research variables in the base workspace, including:
+
+```text
+ELUT_master, ELUT_trans, ELUT_suff, ELUT_sum
+G, index_G, SD_w, A, index_sd
+key_skm, delta, index_th
+w, WLUT
+DLUT_suff, DLUT_trans, DLUT_master
+r_e, r_d_suff, r_d_trans, r_d_master
+Points_e, Points_d_suff, Points_d_trans, Points_d_master
+accuracy_suff, accuracy_trans, accuracy_master
+results
+```
+
+The script uses deterministic default seeds and the same `jixie.stl`
+configuration as the tested prototype. Before shared-material generation it
+sets `rng(shared_seed, "twister")` once, then generates `G`, `SD_w`, and group
+keys consecutively from that active stream, matching the original code and the
+tested prototype exactly.
+
+## 4. Generator Functions
+
+### `ELUT_3L_Gen.m`
 
 Interface:
 
 ```matlab
-[r_decrypted, runtime_seconds] = ...
-    Hier_Decrypt(r_encrypted, package)
+[ELUT_master, ELUT_trans, ELUT_suff] = ...
+    ELUT_3L_Gen(sigma_master, sigma_trans, sigma_suff, T, ...
+    seed_master, seed_trans, seed_suff)
 ```
 
 Responsibilities:
 
-- Apply exactly one composite DLUT using only material contained in the client
-  package.
-- Disable zero-message ST-DM correction during decryption.
-- Measure decryption latency.
-- Reject nonfinite or nonpositive decrypted radii.
+- Validate `0 < sigma_master <= sigma_trans <= sigma_suff`.
+- Validate `T` and three distinct supported RNG seeds.
+- Generate each layer deterministically using an independent `RandStream`.
+- Preserve the caller's global RNG state.
+- Return three finite `T`-by-1 Gaussian ELUTs.
 
-### `Hier_Detect.m`
+The generated values must equal the existing `generate_layer_luts` output for
+the same default configuration.
+
+### `G_Gen.m`
 
 Interface:
 
 ```matlab
-[accuracy, extracted] = ...
-    Hier_Detect(points, watermark, shared, mesh, config)
+[G, index_G] = G_Gen(T, L, S)
 ```
 
 Responsibilities:
 
-- Call the unchanged baseline `detection.m` with owner-side detection material.
-- Validate the extracted watermark length and alphabet.
-- Return `1 - nnz(watermark ~= extracted)/L`.
+- Generate the one-hot `T`-by-`L` mapping matrix used by the original code.
+- Return `index_G`, where `index_G(i)` is the active column of row `i`.
+- Repeat generation until every watermark bit has at least `S` assigned LUT
+  positions.
+- Consume the active MATLAB random stream exactly like the original inline
+  loop. The teaching script is responsible for setting `shared_seed` before
+  this call so the following `SD_gen` call continues the same stream.
 
-## 4. Orchestration After Refactoring
+### `WLUT_Gen.m`
 
-`run_hierarchical_trial.m` remains the complete experiment entry point, but its
-main body reads as the algorithm sequence:
+Interface:
 
 ```matlab
-mesh = preprocess_mesh(config.mesh_path);
-[layers, encryption_lut] = Hier_ELUT_Gen(config);
-shared = Hier_Shared_Gen(numel(mesh.r), config);
-[r_encrypted, encryption_runtime] = ...
-    Hier_Encrypt(mesh.r, encryption_lut, shared, config);
-[watermark, WLUT] = Hier_WLUT_Gen(shared, config);
-
-for level = ["sufficient", "transparent", "master"]
-    package = Hier_DLUT_Gen(level, layers, WLUT, shared, config);
-    [r_decrypted, decryption_runtime] = ...
-        Hier_Decrypt(r_encrypted, package);
-    accuracy = Hier_Detect(points, watermark, shared, mesh, config);
-end
+[w, WLUT] = WLUT_Gen(L, Delta, S, G, user_seed)
 ```
 
-Geometry reconstruction, result-table assembly, output saving, and public
-return fields remain in the existing orchestration because they summarize the
-whole trial rather than one cryptographic step.
+Responsibilities:
 
-## 5. Function Documentation Style
+- Generate an `L`-by-1 user watermark containing only `-1/+1`.
+- Compute `WLUT = Delta/(4*S) * G * w`.
+- Validate that `G` has `L` columns and return a finite WLUT.
+- Generate deterministically without changing the caller's global RNG state.
 
-Each new file starts with a concise MATLAB help block containing:
+### `DLUT_3L_Gen.m`
 
-- one sentence describing the algorithm step;
-- named input descriptions;
-- named output descriptions;
-- the relevant formula when the function implements one.
+Interface:
 
-Comments explain research-specific behavior such as shared SKm or one-time
-zero-message correction. They do not repeat self-explanatory assignments.
+```matlab
+[DLUT_suff, DLUT_trans, DLUT_master] = ...
+    DLUT_3L_Gen(ELUT_master, ELUT_trans, ELUT_suff, WLUT)
+```
 
-## 6. Error Handling
+Responsibilities:
 
-- Wrapper functions preserve named errors from existing lower-level functions.
-- Encryption and decryption explicitly reject nonfinite and nonpositive radii.
-- `Hier_WLUT_Gen` accepts only a complete shared `G` matrix and valid positive
-  `L`, `T`, `S`, `Delta`, and user seed values.
-- `Hier_DLUT_Gen` accepts only the three defined access levels.
-- `Hier_Decrypt` must not silently read owner-side fields outside the client
-  package.
-- `Hier_Detect` treats a wrong but well-formed extracted watermark as an
-  accuracy result, while malformed detector output is an error.
+- Validate four equal-length finite column vectors.
+- Generate the three approved personalized composite DLUTs:
 
-## 7. Testing Strategy
+```text
+DLUT_suff   = -ELUT_suff + WLUT
+DLUT_trans  = -(ELUT_suff + ELUT_trans) + WLUT
+DLUT_master = -(ELUT_suff + ELUT_trans + ELUT_master) + WLUT
+```
 
-Add `hierarchical/tests/test_clear_hierarchical_api.m` with focused tests that
-prove:
+## 5. Explicit Projection and Index Steps
 
-1. `Hier_ELUT_Gen` equals the existing deterministic layer generation and sum.
-2. `Hier_Shared_Gen` equals the existing shared-material generation and
-   preserves caller RNG state.
-3. `Hier_Encrypt` equals the current owner encryption path.
-4. `Hier_WLUT_Gen` is deterministic, returns only `-1/+1`, and preserves caller
-   RNG state.
-5. `Hier_DLUT_Gen` returns each exact approved formula and retains the client
-   secrecy boundary.
-6. `Hier_Decrypt` reproduces the current single-pass client result without
-   owner ELUT fields.
-7. `Hier_Detect` reproduces baseline extraction accuracy.
-8. Changing only `user_seed` leaves encrypted geometry unchanged but changes
-   the user watermark.
+Projection-direction generation appears directly in the script:
 
-Run the existing test suite unchanged as a regression gate. The final gate is:
+```matlab
+[SD_w, A, index_sd] = SD_gen(num_vertex_w, md, len_skm);
+```
 
-- all old and new MATLAB tests pass from a clean MATLAB path;
-- all three default clean watermark accuracies remain exactly `1.0`;
-- default geometry and non-runtime metrics remain unchanged;
-- MATLAB Code Analyzer reports no issues in the new files;
-- original baseline source files have no diff;
-- `main_clip.m` retains its established stochastic success rate.
+Its outputs retain the original meaning:
 
-## 8. Out of Scope
+- `SD_w`: complete orthogonal projection-direction matrix;
+- `A`: selected watermark projection directions;
+- `index_sd`: columns of `SD_w` used by `A`.
 
-- SHA-3 or KDF-based replacement of the fixed reproducibility seeds.
-- Changes to the three-level formulas or sigma tuning.
-- New attacks, meshes, baselines, or publication claims.
-- Moving hierarchical files into the repository root.
-- Removing the existing robust lower-level functions.
+Every full encryption and decryption group calls the unchanged original index
+generator explicitly:
+
+```matlab
+SKm = SKm_Gen(index_G, md, len_skm, S, T, L, key_skm(group));
+```
+
+The unchanged `detection.m` continues to call `SKm_w_Gen.m` for the selected
+watermark directions. The teaching script does not duplicate these algorithms.
+
+## 6. Encryption and Decryption Flow
+
+The script computes:
+
+```matlab
+ELUT_sum = ELUT_master + ELUT_trans + ELUT_suff;
+```
+
+It then follows the original nested-loop structure for full vertex groups and
+the remainder group. During encryption only, each full group adds the
+zero-message ST-DM correction returned by `water_embed_c`.
+
+The same encrypted radius vector `r_e` is reused for all three access levels.
+Each access level applies exactly one corresponding composite DLUT. Decryption
+does not call `water_embed_c`.
+
+For clarity, repeated group loops may use a short local script section or the
+existing tested projection helper only if the visible script still shows the
+inputs `DLUT`, `SKm`, `SD_w`, and target radius vector for each access level.
+The preferred implementation mirrors the original loops directly.
+
+## 7. Detection, Metrics, and Outputs
+
+After reconstructing the three point sets, the script calls unchanged
+`detection.m` three times and computes:
+
+```matlab
+accuracy = 1 - nnz(w ~= extracted) / L;
+```
+
+The script calculates MSE, MAE, SNR, runtime, and LUT bytes using the existing
+metric definition. It creates a `results` table with rows:
+
+```text
+original, encrypted, sufficient, transparent, master
+```
+
+The script saves the same seven managed artifacts through the existing safe
+output path or an equivalent call to `save_hierarchical_outputs`:
+
+```text
+original.stl
+encrypted.stl
+sufficient.stl
+transparent.stl
+master.stl
+metrics.csv
+trial.mat
+```
+
+Generated result files remain ignored by Git.
+
+## 8. Error Handling
+
+- Generator functions reject malformed dimensions, nonfinite values, invalid
+  sigma ordering, unsupported seeds, and inconsistent LUT lengths.
+- The script stops if any encrypted or decrypted radius is nonfinite or
+  nonpositive.
+- Extracted watermarks with the wrong length are treated as malformed output.
+- A well-formed but incorrect extracted watermark produces a lower accuracy,
+  not an exception.
+- Output validation and rollback remain delegated to the tested saving layer.
+
+## 9. Testing Strategy
+
+Add `hierarchical/tests/test_original_style_demo.m` to prove:
+
+1. `ELUT_3L_Gen` equals the existing three-layer ELUT generator.
+2. `G_Gen` creates a valid one-hot matrix with at least `S` assignments per bit.
+3. `WLUT_Gen` returns deterministic `-1/+1` watermarks and the exact formula.
+4. `DLUT_3L_Gen` returns all three exact formulas.
+5. `ELUT_3L_Gen` and `WLUT_Gen` preserve caller RNG state, while `G_Gen`
+   advances the explicitly seeded shared stream as the original algorithm does.
+6. Running `main_hierarchical.m` leaves the documented intermediate variables
+   in its workspace.
+7. Script geometry and non-runtime metrics equal `run_hierarchical_trial` within
+   the existing numerical tolerance.
+8. All three clean watermark accuracies remain exactly `1.0`.
+
+Final regression requirements:
+
+- all existing and new MATLAB tests pass from a clean MATLAB path;
+- MATLAB Code Analyzer reports no issues in the new generator functions;
+- original root-level baseline source files have no diff;
+- unchanged `main_clip.m` retains its established stochastic success rate.
+
+## 10. Out of Scope
+
+- Replacing fixed seeds with SHA-3 or a formal KDF.
+- Changing the three-level formulas or sigma values.
+- Moving new files into the repository root.
+- Removing or weakening the existing robust hierarchical implementation.
+- New attack experiments, meshes, comparisons, or publication claims.
