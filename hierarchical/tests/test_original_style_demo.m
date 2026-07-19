@@ -92,32 +92,78 @@ clear cleanup
 end
 
 function testWatermarkLutGenerator(testCase)
+entry_rng = rng;
+cleanup = onCleanup(@() rng(entry_rng));
 config = default_hierarchical_config();
 rng(config.shared_seed, "twister");
 [G, ~] = G_Gen(config.T, config.L, config.S);
 
-before = rng;
-cleanup = onCleanup(@() rng(before));
+caller_rng = rng;
 [first_w, first_WLUT] = WLUT_Gen( ...
     config.L, config.Delta, config.S, G, config.user_seed);
-after = rng;
-[second_w, second_WLUT] = WLUT_Gen( ...
-    config.L, config.Delta, config.S, G, config.user_seed);
+verifyEqual(testCase, caller_rng, rng);
 
-verifyEqual(testCase, before, after);
-verifyEqual(testCase, first_w, second_w);
-verifyEqual(testCase, first_WLUT, second_WLUT);
+stream = RandStream("mt19937ar", "Seed", config.user_seed);
+expected_w = 2 * randi(stream, [0, 1], config.L, 1) - 1;
+expected_WLUT = config.Delta / (4 * config.S) * double(G) * expected_w;
+verifyEqual(testCase, first_w, expected_w);
+verifyEqual(testCase, first_WLUT, expected_WLUT);
 verifyTrue(testCase, all(first_w == -1 | first_w == 1));
-verifyEqual(testCase, first_WLUT, ...
-    config.Delta / (4 * config.S) * G * first_w);
+
+[repeat_w, repeat_WLUT] = WLUT_Gen( ...
+    config.L, config.Delta, config.S, G, config.user_seed);
+verifyEqual(testCase, repeat_w, first_w);
+verifyEqual(testCase, repeat_WLUT, first_WLUT);
+
+second_seed = config.user_seed + 1;
+second_stream = RandStream("mt19937ar", "Seed", second_seed);
+expected_second_w = 2 * randi( ...
+    second_stream, [0, 1], config.L, 1) - 1;
+expected_second_WLUT = config.Delta / (4 * config.S) * ...
+    double(G) * expected_second_w;
+[second_w, second_WLUT] = WLUT_Gen( ...
+    config.L, config.Delta, config.S, G, second_seed);
+verifyEqual(testCase, second_w, expected_second_w);
+verifyEqual(testCase, second_WLUT, expected_second_WLUT);
+verifyNotEqual(testCase, second_w, first_w);
+
+[mixed_w, mixed_WLUT] = WLUT_Gen(uint16(config.L), ...
+    single(config.Delta), uint8(config.S), single(G), ...
+    uint32(config.user_seed));
+verifyEqual(testCase, mixed_w, expected_w);
+verifyEqual(testCase, mixed_WLUT, expected_WLUT);
+
+verifyError(testCase, @() WLUT_Gen( ...
+    0, config.Delta, config.S, G, config.user_seed), ...
+    "hierarchical:InvalidWatermarkInput");
+verifyError(testCase, @() WLUT_Gen( ...
+    config.L, config.Delta, 0, G, config.user_seed), ...
+    "hierarchical:InvalidWatermarkInput");
+verifyError(testCase, @() WLUT_Gen( ...
+    config.L, config.Delta, config.S, G, 2^32), ...
+    "hierarchical:InvalidWatermarkInput");
+verifyError(testCase, @() WLUT_Gen( ...
+    config.L, NaN, config.S, G, config.user_seed), ...
+    "hierarchical:InvalidWatermarkInput");
 verifyError(testCase, @() WLUT_Gen( ...
     config.L, config.Delta, config.S, G(:, 1:end-1), config.user_seed), ...
     "hierarchical:InvalidWatermarkInput");
+invalid_G = G;
+invalid_G(1) = Inf;
+verifyError(testCase, @() WLUT_Gen( ...
+    config.L, config.Delta, config.S, invalid_G, config.user_seed), ...
+    "hierarchical:InvalidWatermarkInput");
+verifyError(testCase, @() WLUT_Gen( ...
+    1, realmax("double"), 1, realmax("double"), 1), ...
+    "hierarchical:InvalidWatermarkInput");
+verifyEqual(testCase, caller_rng, rng);
 
 clear cleanup
 end
 
 function testThreeCompositeDlutDefinitions(testCase)
+entry_rng = rng;
+cleanup = onCleanup(@() rng(entry_rng));
 config = default_hierarchical_config();
 sigma = config.sigma;
 seeds = config.layer_seeds;
@@ -141,6 +187,8 @@ verifyEqual(testCase, DLUT_master, ...
 verifyError(testCase, @() DLUT_3L_Gen( ...
     ELUT_master, ELUT_trans, ELUT_suff, WLUT(1:end-1)), ...
     "hierarchical:LutSizeMismatch");
+
+clear cleanup
 end
 
 function [G, index_G] = original_mapping_loop(T, L, S)
