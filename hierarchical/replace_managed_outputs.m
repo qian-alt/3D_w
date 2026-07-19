@@ -9,7 +9,7 @@ elseif nargin == 4 && islogical(varargin{1}) && isscalar(varargin{1})
     if replace_existing
         move_action = @move_checked;
     else
-        move_action = @move_without_force;
+        move_action = @move_directory_without_replace;
     end
 elseif nargin == 4 && islogical(varargin{1})
     error("hierarchical:InvalidReplacePolicy", ...
@@ -41,7 +41,7 @@ for name = names
     end
 end
 if ~replace_existing
-    claim_and_promote_outputs(stage_dir, output_dir, names, move_action);
+    publish_strict_outputs(stage_dir, output_dir, names, move_action);
     return
 end
 if isfile(output_dir)
@@ -121,101 +121,68 @@ catch exception
 end
 end
 
-function claim_and_promote_outputs(stage_dir, output_dir, names, ...
+function publish_strict_outputs(stage_dir, output_dir, names, ...
         move_action)
 if ~isscalar(stage_dir) || ~isscalar(output_dir)
     error("hierarchical:InvalidOutputTransaction", ...
         "Staging and output directories must be scalar paths.");
 end
 
-parent_dir = string(fileparts(output_dir));
-if strlength(parent_dir) == 0
-    parent_dir = string(pwd);
-end
-ensure_directory(parent_dir);
-if ~isfolder(parent_dir)
+stage_parent = parent_directory(stage_dir);
+output_parent = parent_directory(output_dir);
+if ~isfolder(output_parent) || ...
+        ~strcmpi(canonical_path(stage_parent), ...
+        canonical_path(output_parent))
     error("hierarchical:InvalidOutputTransaction", ...
-        "Output parent must be an existing directory.");
+        "Strict staging and output directories must share a parent.");
+end
+if ~has_exact_managed_entries(stage_dir, names)
+    error("hierarchical:InvalidOutputTransaction", ...
+        "Strict staging must contain exactly the managed files.");
 end
 
-created_output_dir = false;
-claimed_new = false(size(names));
 try
     if isfile(output_dir) || isfolder(output_dir)
         error("hierarchical:OutputDestinationExists", ...
             "Output destination already exists: %s", output_dir);
     end
-    [created, message, message_id] = mkdir(output_dir);
-    if ~created || strlength(string(message)) > 0 || ...
-            strlength(string(message_id)) > 0
-        error("hierarchical:OutputDestinationClaimFailed", ...
-            "Could not exclusively claim output directory: %s", ...
-            message);
-    end
-    created_output_dir = true;
-
-    for index = 1:numel(names)
-        source = fullfile(stage_dir, names(index));
-        target = fullfile(output_dir, names(index));
-        if isfile(target) || isfolder(target)
-            error("hierarchical:OutputDestinationExists", ...
-                "Output entry appeared during promotion: %s", target);
-        end
-        claim_output_entry(target);
-        claimed_new(index) = true;
-        move_action(source, target);
+    move_action(stage_dir, output_dir);
+    if isfile(stage_dir) || isfolder(stage_dir) || ...
+            ~isfolder(output_dir) || ...
+            ~has_exact_managed_entries(output_dir, names)
+        error("hierarchical:OutputPublicationVerificationFailed", ...
+            "Strict output directory publication could not be verified.");
     end
 catch exception
-    rollback_errors = rollback_claimed_outputs(output_dir, names, ...
-        claimed_new, created_output_dir);
-    if isempty(rollback_errors)
-        detail = " Claimed outputs were rolled back.";
-    else
-        detail = " Rollback errors: " + ...
-            strjoin(rollback_errors, " | ");
-    end
     wrapped = MException("hierarchical:OutputTransactionFailed", ...
-        "Managed output claim failed.%s", detail);
+        "Strict managed output directory publication failed.");
     wrapped = addCause(wrapped, exception);
     throw(wrapped);
 end
 end
 
-function claim_output_entry(target)
-target_file = javaObject("java.io.File", char(target));
-if ~target_file.createNewFile()
-    error("hierarchical:OutputDestinationExists", ...
-        "Output entry appeared during promotion: %s", target);
+function parent = parent_directory(path_value)
+parent = string(fileparts(path_value));
+if strlength(parent) == 0
+    parent = string(pwd);
 end
 end
 
-function errors = rollback_claimed_outputs(output_dir, names, ...
-        claimed_new, created_output_dir)
-errors = strings(numel(names) + 1, 1);
-error_count = 0;
-for index = find(claimed_new)
-    target = fullfile(output_dir, names(index));
-    try
-        if isfile(target)
-            delete(target);
-        end
-    catch exception
-        error_count = error_count + 1;
-        errors(error_count) = string(exception.message);
-    end
+function path_value = canonical_path(path_value)
+path_file = javaObject("java.io.File", char(path_value));
+path_value = string(path_file.getCanonicalPath());
 end
-if created_output_dir
-    try
-        listing = dir(output_dir);
-        if isempty(listing(~ismember({listing.name}, {'.', '..'})))
-            rmdir(output_dir);
-        end
-    catch exception
-        error_count = error_count + 1;
-        errors(error_count) = string(exception.message);
-    end
+
+function exact = has_exact_managed_entries(directory, names)
+listing = dir(directory);
+listing = listing(~ismember(string({listing.name}), [".", ".."]));
+if any([listing.isdir])
+    exact = false;
+    return
 end
-errors = errors(1:error_count);
+actual_names = sort(string({listing.name}));
+expected_names = sort(reshape(names, 1, []));
+exact = isequal(actual_names, expected_names);
 end
 
 function errors = rollback_outputs(output_dir, backup_dir, names, ...
@@ -266,11 +233,13 @@ if ~success
 end
 end
 
-function move_without_force(source, destination)
-[success, message] = movefile(source, destination);
-if ~success
-    error("hierarchical:OutputMoveFailed", "%s", message);
-end
+function move_directory_without_replace(source, destination)
+copy_options = javaArray("java.nio.file.CopyOption", 0);
+source_path = javaObject("java.io.File", char(source)).toPath();
+destination_path = javaObject( ...
+    "java.io.File", char(destination)).toPath();
+javaMethod("move", "java.nio.file.Files", source_path, ...
+    destination_path, copy_options);
 end
 
 function ensure_directory(directory)

@@ -233,15 +233,34 @@ verifyEqual(testCase, string(fileread(fullfile(output_dir, ...
     "notes.txt"))), "keep me");
 
 save_hierarchical_outputs(updated, strict_stage_dir);
+write_text(fullfile(strict_stage_dir, "extra.txt"), "unexpected");
+verifyError(testCase, @() replace_managed_outputs( ...
+    strict_stage_dir, strict_output_dir, managed_names(), false), ...
+    "hierarchical:InvalidOutputTransaction");
+verifyFalse(testCase, isfolder(strict_output_dir));
+delete(fullfile(strict_stage_dir, "extra.txt"));
+[created, message] = mkdir(fullfile(strict_stage_dir, "extra"));
+assert(created, message);
+verifyError(testCase, @() replace_managed_outputs( ...
+    strict_stage_dir, strict_output_dir, managed_names(), false), ...
+    "hierarchical:InvalidOutputTransaction");
+verifyFalse(testCase, isfolder(strict_output_dir));
+rmdir(fullfile(strict_stage_dir, "extra"));
+
 strict_move_count = 0;
+strict_sentinel_name = "encrypted.stl";
 strict_sentinel = uint8([255, 34, 17, 0]);
 verifyError(testCase, @() replace_managed_outputs( ...
     strict_stage_dir, strict_output_dir, managed_names(), ...
     @injected_strict_move, false), ...
     "hierarchical:OutputTransactionFailed");
+verifyEqual(testCase, strict_move_count, 1);
+verifyTrue(testCase, isfolder(strict_stage_dir));
+verifyEqual(testCase, output_names(strict_stage_dir), managed_names());
 verifyTrue(testCase, isfolder(strict_output_dir));
-verifyEqual(testCase, output_names(strict_output_dir), "original.stl");
-sentinel_after = read_bytes(strict_output_dir, "original.stl");
+verifyEqual(testCase, output_names(strict_output_dir), ...
+    strict_sentinel_name);
+sentinel_after = read_bytes(strict_output_dir, strict_sentinel_name);
 verifyEqual(testCase, sentinel_after{1}, strict_sentinel(:));
 clear cleanup
 
@@ -255,17 +274,17 @@ clear cleanup
     end
 
     function injected_strict_move(source, destination)
-        assert(isfile(destination), ...
-            "Strict promotion must reserve its destination.");
-        destination_details = dir(destination);
-        assert(destination_details.bytes == 0, ...
-            "Strict promotion reservation must be empty.");
         strict_move_count = strict_move_count + 1;
-        move_file(source, destination);
-        if strict_move_count == 1
-            write_bytes(fullfile(strict_output_dir, "original.stl"), ...
-                strict_sentinel);
+        assert(strict_move_count == 1, ...
+            "Strict publication must move the stage exactly once.");
+        if isfile(destination)
+            delete(destination);
         end
+        [created, message] = mkdir(strict_output_dir);
+        assert(created, message);
+        write_bytes(fullfile(strict_output_dir, ...
+            strict_sentinel_name), strict_sentinel);
+        move_path_without_replace(source, destination);
     end
 end
 
@@ -410,6 +429,15 @@ end
 function move_file(source, destination)
 [success, message] = movefile(source, destination, "f");
 assert(success, message);
+end
+
+function move_path_without_replace(source, destination)
+copy_options = javaArray("java.nio.file.CopyOption", 0);
+source_path = javaObject("java.io.File", char(source)).toPath();
+destination_path = javaObject( ...
+    "java.io.File", char(destination)).toPath();
+javaMethod("move", "java.nio.file.Files", source_path, ...
+    destination_path, copy_options);
 end
 
 function restore_path_and_remove_output(path_before, output_dir)
