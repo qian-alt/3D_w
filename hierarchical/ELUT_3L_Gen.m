@@ -1,0 +1,13 @@
+function [ELUT_master, ELUT_trans, ELUT_suff] = ELUT_3L_Gen( ...
+        sigma_master, sigma_trans, sigma_suff, T, ...
+        seed_master, seed_trans, seed_suff)
+sigma = struct("master", sigma_master, "trans", sigma_trans, ...
+    "suff", sigma_suff);
+seeds = struct("master", seed_master, "trans", seed_trans, ...
+    "suff", seed_suff);
+
+layers = generate_layer_luts(T, sigma, seeds);
+ELUT_master = layers.master;
+ELUT_trans = layers.trans;
+ELUT_suff = layers.suff;
+end
