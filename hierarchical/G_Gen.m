@@ -1,4 +1,8 @@
 function [G, index_G] = G_Gen(T, L, S)
+%G_GEN Generate original-style random one-hot LUT assignments.
+%   This function consumes the active global RNG stream. Seed it before use
+%   when reproducible assignments are required.
+
 if ~is_valid_integer_parameter(T) || ...
         ~is_valid_integer_parameter(L) || ...
         ~is_valid_integer_parameter(S)
