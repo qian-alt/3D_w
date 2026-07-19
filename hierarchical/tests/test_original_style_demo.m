@@ -91,6 +91,58 @@ verifyError(testCase, @() G_Gen(3, 4, 1), ...
 clear cleanup
 end
 
+function testWatermarkLutGenerator(testCase)
+config = default_hierarchical_config();
+rng(config.shared_seed, "twister");
+[G, ~] = G_Gen(config.T, config.L, config.S);
+
+before = rng;
+cleanup = onCleanup(@() rng(before));
+[first_w, first_WLUT] = WLUT_Gen( ...
+    config.L, config.Delta, config.S, G, config.user_seed);
+after = rng;
+[second_w, second_WLUT] = WLUT_Gen( ...
+    config.L, config.Delta, config.S, G, config.user_seed);
+
+verifyEqual(testCase, before, after);
+verifyEqual(testCase, first_w, second_w);
+verifyEqual(testCase, first_WLUT, second_WLUT);
+verifyTrue(testCase, all(first_w == -1 | first_w == 1));
+verifyEqual(testCase, first_WLUT, ...
+    config.Delta / (4 * config.S) * G * first_w);
+verifyError(testCase, @() WLUT_Gen( ...
+    config.L, config.Delta, config.S, G(:, 1:end-1), config.user_seed), ...
+    "hierarchical:InvalidWatermarkInput");
+
+clear cleanup
+end
+
+function testThreeCompositeDlutDefinitions(testCase)
+config = default_hierarchical_config();
+sigma = config.sigma;
+seeds = config.layer_seeds;
+[ELUT_master, ELUT_trans, ELUT_suff] = ELUT_3L_Gen( ...
+    sigma.master, sigma.trans, sigma.suff, config.T, ...
+    seeds.master, seeds.trans, seeds.suff);
+rng(config.shared_seed, "twister");
+[G, ~] = G_Gen(config.T, config.L, config.S);
+stream = RandStream("mt19937ar", "Seed", config.user_seed);
+w = 2 * randi(stream, [0, 1], config.L, 1) - 1;
+WLUT = config.Delta / (4 * config.S) * G * w;
+
+[DLUT_suff, DLUT_trans, DLUT_master] = DLUT_3L_Gen( ...
+    ELUT_master, ELUT_trans, ELUT_suff, WLUT);
+
+verifyEqual(testCase, DLUT_suff, -ELUT_suff + WLUT);
+verifyEqual(testCase, DLUT_trans, ...
+    -(ELUT_suff + ELUT_trans) + WLUT);
+verifyEqual(testCase, DLUT_master, ...
+    -(ELUT_suff + ELUT_trans + ELUT_master) + WLUT);
+verifyError(testCase, @() DLUT_3L_Gen( ...
+    ELUT_master, ELUT_trans, ELUT_suff, WLUT(1:end-1)), ...
+    "hierarchical:LutSizeMismatch");
+end
+
 function [G, index_G] = original_mapping_loop(T, L, S)
 G_zero = 1;
 index_G = zeros(T, 1);
