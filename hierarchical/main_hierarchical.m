@@ -26,8 +26,30 @@ mesh_path = fullfile(repo_dir, "jixie.stl");
 output_dir = fullfile(hierarchical_dir, "results", "jixie_default");
 output_override = string(getenv("HIERARCHICAL_OUTPUT_DIR"));
 if strlength(output_override) > 0
+    if isfile(output_override) || isfolder(output_override)
+        error("hierarchical:UnsafeOutputOverride", ...
+            "HIERARCHICAL_OUTPUT_DIR must name a nonexisting path.");
+    end
     output_dir = output_override;
 end
+config = default_hierarchical_config();
+config.mesh_path = mesh_path;
+config.L = L;
+config.Delta_num = Delta_num;
+config.Delta = Delta;
+config.T = T;
+config.S = S;
+config.md = md;
+config.len_skm = len_skm;
+config.num_vertex_w = num_vertex_w;
+config.sigma = struct("master", sigma_master, ...
+    "trans", sigma_trans, "suff", sigma_suff);
+config.layer_seeds = struct("master", seed_master, ...
+    "trans", seed_trans, "suff", seed_suff);
+config.shared_seed = shared_seed;
+config.user_seed = user_seed;
+config.output_dir = output_dir;
+validate_hierarchical_config(config);
 
 %% Load 3D object
 F = stlread(mesh_path);
@@ -80,6 +102,10 @@ rng(shared_seed, "twister");
 
 %% Generate projection directions
 length_vertex = numel(r);
+if length_vertex < num_vertex_w
+    error("hierarchical:MeshTooSmall", ...
+        "Mesh must contain at least num_vertex_w vertices.");
+end
 repeat_t = floor(length_vertex / num_vertex_w);
 [SD_w, A, index_sd] = SD_gen(num_vertex_w, md, len_skm);
 
@@ -204,6 +230,19 @@ Points_d_master = [r_d_master .* sin(theta) .* cos(pha), ...
 [~, w_master] = detection(Points_d_master, Delta_num, key_skm, A, ...
     index_G, G, md, len_skm, S, T, index_sd, L, ...
     ConnectivityList, num_vertex_w);
+w_suff = w_suff(:);
+w_trans = w_trans(:);
+w_master = w_master(:);
+for extracted_watermark = {w_suff, w_trans, w_master}
+    candidate = extracted_watermark{1};
+    valid_watermark = isnumeric(candidate) && isreal(candidate) && ...
+        numel(candidate) == L && all(isfinite(candidate)) && ...
+        all(ismember(candidate, [-1, 1]));
+    if ~valid_watermark
+        error("hierarchical:InvalidExtractedWatermark", ...
+            "Extracted watermarks must contain L finite -1/+1 values.");
+    end
+end
 accuracy_suff = 1 - nnz(w ~= w_suff) / L;
 accuracy_trans = 1 - nnz(w ~= w_trans) / L;
 accuracy_master = 1 - nnz(w ~= w_master) / L;
@@ -237,23 +276,6 @@ results = table(state_names, mse, mae, snr_db, watermark_accuracy, ...
 disp(results);
 
 %% Save results
-config = default_hierarchical_config();
-config.mesh_path = mesh_path;
-config.L = L;
-config.Delta_num = Delta_num;
-config.Delta = Delta;
-config.T = T;
-config.S = S;
-config.md = md;
-config.len_skm = len_skm;
-config.num_vertex_w = num_vertex_w;
-config.sigma = struct("master", sigma_master, ...
-    "trans", sigma_trans, "suff", sigma_suff);
-config.layer_seeds = struct("master", seed_master, ...
-    "trans", seed_trans, "suff", seed_suff);
-config.shared_seed = shared_seed;
-config.user_seed = user_seed;
-config.output_dir = output_dir;
 mesh_for_output = struct("connectivity", ConnectivityList);
 trial_for_output = struct("config", config, "mesh", mesh_for_output, ...
     "points", points, "results", results, "watermark", w);

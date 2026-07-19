@@ -192,16 +192,26 @@ clear cleanup
 end
 
 function testTeachingScriptMatchesRobustTrial(testCase)
+entry_rng = rng;
+rng_cleanup = onCleanup(@() rng(entry_rng));
 reference = run_hierarchical_trial(default_hierarchical_config());
 script_path = fullfile(testCase.TestData.repo_dir, ...
     "hierarchical", "main_hierarchical.m");
-command = "run('" + replace(string(script_path), "'", "''") + "')";
 temporary_output = string(tempname);
+existing_output = string(tempname);
 previous_output = string(getenv("HIERARCHICAL_OUTPUT_DIR"));
-setenv("HIERARCHICAL_OUTPUT_DIR", temporary_output);
 test_cleanup = onCleanup(@() cleanupTeachingScript( ...
-    previous_output, temporary_output));
-evalin("base", command);
+    previous_output, [temporary_output, existing_output]));
+
+[created, message] = mkdir(existing_output);
+assert(created, message);
+setenv("HIERARCHICAL_OUTPUT_DIR", existing_output);
+verifyError(testCase, @() runTeachingScriptIsolated(script_path), ...
+    "hierarchical:UnsafeOutputOverride");
+verifyEmpty(testCase, listDirectoryEntries(existing_output));
+
+setenv("HIERARCHICAL_OUTPUT_DIR", temporary_output);
+actual = runTeachingScriptIsolated(script_path);
 
 required = ["ELUT_master", "ELUT_trans", "ELUT_suff", "ELUT_sum", ...
     "G", "index_G", "SD_w", "A", "index_sd", "key_skm", ...
@@ -210,12 +220,9 @@ required = ["ELUT_master", "ELUT_trans", "ELUT_suff", "ELUT_sum", ...
     "r_d_trans", "r_d_master", "Points_e", "Points_d_suff", ...
     "Points_d_trans", "Points_d_master", "accuracy_suff", ...
     "accuracy_trans", "accuracy_master", "results"];
-for name = required
-    verifyEqual(testCase, evalin("base", "exist('" + name + ...
-        "','var')"), 1, name);
-end
+verifyTrue(testCase, all(isfield(actual, required)));
 
-actual_results = evalin("base", "results");
+actual_results = actual.results;
 verifyEqual(testCase, actual_results.state, reference.results.state);
 verifyEqual(testCase, actual_results.mse(2:end), ...
     reference.results.mse(2:end), "AbsTol", 1e-10);
@@ -228,37 +235,106 @@ verifyEqual(testCase, actual_results.watermark_accuracy, ...
     reference.results.watermark_accuracy);
 verifyEqual(testCase, actual_results.lut_bytes, ...
     reference.results.lut_bytes);
-verifyEqual(testCase, evalin("base", "Points_e"), ...
+verifyEqual(testCase, actual.Points_e, ...
     reference.points.encrypted, "AbsTol", 1e-10);
-verifyEqual(testCase, evalin("base", "Points_d_suff"), ...
+verifyEqual(testCase, actual.Points_d_suff, ...
     reference.points.sufficient, "AbsTol", 1e-10);
-verifyEqual(testCase, evalin("base", "Points_d_trans"), ...
+verifyEqual(testCase, actual.Points_d_trans, ...
     reference.points.transparent, "AbsTol", 1e-10);
-verifyEqual(testCase, evalin("base", "Points_d_master"), ...
+verifyEqual(testCase, actual.Points_d_master, ...
     reference.points.master, "AbsTol", 1e-10);
-verifyEqual(testCase, [evalin("base", "accuracy_suff"); ...
-    evalin("base", "accuracy_trans"); ...
-    evalin("base", "accuracy_master")], ones(3, 1));
+verifyEqual(testCase, [actual.accuracy_suff; actual.accuracy_trans; ...
+    actual.accuracy_master], ones(3, 1));
+
+verifyEqual(testCase, actual.output_dir, temporary_output);
+verifyTrue(testCase, isfolder(actual.output_dir));
+artifact_listing = listDirectoryEntries(actual.output_dir);
+verifyFalse(testCase, any([artifact_listing.isdir]));
+artifact_names = sort(string({artifact_listing.name}));
+expected_artifacts = sort(["original.stl", "encrypted.stl", ...
+    "sufficient.stl", "transparent.stl", "master.stl", ...
+    "metrics.csv", "trial.mat"]);
+verifyEqual(testCase, artifact_names, expected_artifacts);
+
+saved = load(fullfile(actual.output_dir, "trial.mat"));
+verifyEqual(testCase, saved.results, actual.results);
+[~, mesh_stem, mesh_extension] = fileparts(actual.config.mesh_path);
+verifyEqual(testCase, saved.public_config.mesh_name, ...
+    string(mesh_stem) + string(mesh_extension));
+verifyEqual(testCase, saved.public_config.vertex_count, ...
+    size(reference.points.original, 1));
+verifyEqual(testCase, saved.public_config.face_count, ...
+    size(reference.mesh.connectivity, 1));
+verifyEqual(testCase, saved.public_config.sigma, actual.config.sigma);
+verifyEqual(testCase, actual.config.sigma, reference.config.sigma);
+
 clear test_cleanup
+clear rng_cleanup
+verifyEqual(testCase, rng, entry_rng);
 end
 
-function cleanupTeachingScript(previous_output, temporary_output)
-evalin("base", "clear");
+function actual = runTeachingScriptIsolated(script_path)
+run(script_path);
+
+actual.ELUT_master = ELUT_master;
+actual.ELUT_trans = ELUT_trans;
+actual.ELUT_suff = ELUT_suff;
+actual.ELUT_sum = ELUT_sum;
+actual.G = G;
+actual.index_G = index_G;
+actual.SD_w = SD_w;
+actual.A = A;
+actual.index_sd = index_sd;
+actual.key_skm = key_skm;
+actual.delta = delta;
+actual.index_th = index_th;
+actual.w = w;
+actual.WLUT = WLUT;
+actual.DLUT_suff = DLUT_suff;
+actual.DLUT_trans = DLUT_trans;
+actual.DLUT_master = DLUT_master;
+actual.r_e = r_e;
+actual.r_d_suff = r_d_suff;
+actual.r_d_trans = r_d_trans;
+actual.r_d_master = r_d_master;
+actual.Points_e = Points_e;
+actual.Points_d_suff = Points_d_suff;
+actual.Points_d_trans = Points_d_trans;
+actual.Points_d_master = Points_d_master;
+actual.accuracy_suff = accuracy_suff;
+actual.accuracy_trans = accuracy_trans;
+actual.accuracy_master = accuracy_master;
+actual.points = points;
+actual.results = results;
+actual.output_dir = string(output_dir);
+actual.config = config;
+end
+
+function entries = listDirectoryEntries(directory)
+entries = dir(directory);
+names = string({entries.name});
+keep = ~ismember(names, [".", ".."]);
+entries = entries(keep);
+end
+
+function cleanupTeachingScript(previous_output, temporary_outputs)
 setenv("HIERARCHICAL_OUTPUT_DIR", previous_output);
 
 temp_root = string(tempdir);
 if endsWith(temp_root, filesep)
     temp_root = extractBefore(temp_root, strlength(temp_root));
 end
-[output_parent, output_name, output_extension] = ...
-    fileparts(temporary_output);
-verified_temporary_output = ...
-    strcmpi(string(output_parent), temp_root) && ...
-    strlength(string(output_name) + string(output_extension)) > 0;
-if isfolder(temporary_output)
+for temporary_output = temporary_outputs
+    [output_parent, output_name, output_extension] = ...
+        fileparts(temporary_output);
+    verified_temporary_output = ...
+        strcmpi(string(output_parent), temp_root) && ...
+        strlength(string(output_name) + string(output_extension)) > 0;
     assert(verified_temporary_output, ...
         "Refusing to remove an unverified output directory.");
-    rmdir(temporary_output, "s");
+    if isfolder(temporary_output)
+        rmdir(temporary_output, "s");
+    end
 end
 end
 
