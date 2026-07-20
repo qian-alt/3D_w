@@ -97,14 +97,15 @@ public_numbers = [saved.public_config.L, ...
 verifyFalse(testCase, isfield(trial.config, "layer_seeds"));
 reproducibility_seeds = [trial.config.shared_seed, trial.config.user_seed];
 verifyFalse(testCase, any(ismember(public_numbers, reproducibility_seeds)));
-verifyFalse(testCase, contains_exact_value( ...
-    saved, trial.config.master_key_hex));
-verifyFalse(testCase, contains_exact_value( ...
-    saved, trial.config.master_iv_hex));
-verifyFalse(testCase, contains_exact_value( ...
-    saved, Hex_To_Bytes(trial.config.master_key_hex)));
-verifyFalse(testCase, contains_exact_value( ...
-    saved, Hex_To_Bytes(trial.config.master_iv_hex)));
+verifyFalse(testCase, contains_secret_material(saved, trial));
+end
+
+function testSecretScannerDetectsNeutralNestedByteSequence(testCase)
+trial = testCase.TestData.trial;
+neutral = struct("payload", {{uint8(7), ...
+    [uint8(8); trial.key_ring.K_trans; uint8(9)]}});
+
+verifyTrue(testCase, contains_secret_material(neutral, trial));
 end
 
 function testInvalidInputsFailBeforeCreatingOutputs(testCase)
@@ -490,13 +491,25 @@ elseif iscell(value)
 end
 end
 
-function found = contains_exact_value(value, secret)
+function found = contains_secret_material(value, trial)
+ring_fields = string(fieldnames(trial.key_ring));
+secret_bytes = cell(numel(ring_fields), 1);
+for index = 1:numel(ring_fields)
+    secret_bytes{index} = trial.key_ring.(ring_fields(index));
+end
+secret_text = [string(trial.config.master_key_hex), ...
+    string(trial.config.master_iv_hex)];
+found = contains_secret_value(value, secret_bytes, secret_text);
+end
+
+function found = contains_secret_value(value, secret_bytes, secret_text)
 if isstruct(value)
     found = false;
     for index = 1:numel(value)
         fields = string(fieldnames(value(index)));
         for field = fields'
-            if contains_exact_value(value(index).(field), secret)
+            if contains_secret_value( ...
+                    value(index).(field), secret_bytes, secret_text)
                 found = true;
                 return
             end
@@ -505,7 +518,7 @@ if isstruct(value)
 elseif istable(value)
     found = false;
     for field = string(value.Properties.VariableNames)
-        if contains_exact_value(value.(field), secret)
+        if contains_secret_value(value.(field), secret_bytes, secret_text)
             found = true;
             return
         end
@@ -513,17 +526,69 @@ elseif istable(value)
 elseif iscell(value)
     found = false;
     for index = 1:numel(value)
-        if contains_exact_value(value{index}, secret)
+        if contains_secret_value(value{index}, secret_bytes, secret_text)
             found = true;
             return
         end
     end
-elseif (ischar(value) || isstring(value)) && ...
-        (ischar(secret) || isstring(secret))
-    found = any(string(value) == string(secret), "all");
-elseif isnumeric(value) && isnumeric(secret)
-    found = isequal(value(:), secret(:));
+elseif ischar(value) || isstring(value)
+    text_values = string(value);
+    text_values = lower(text_values(~ismissing(text_values)));
+    found = false;
+    for secret = lower(secret_text)
+        if any(contains(text_values, secret), "all")
+            found = true;
+            return
+        end
+    end
+elseif isnumeric(value)
+    found = numeric_contains_secret(value, secret_bytes);
 else
     found = false;
+end
+end
+
+function found = numeric_contains_secret(value, secret_bytes)
+found = false;
+if isempty(value) || ~isreal(value)
+    return
+end
+
+value_size = size(value);
+for dimension = 1:ndims(value)
+    if value_size(dimension) == 1
+        continue
+    end
+    order = [dimension, 1:dimension - 1, ...
+        dimension + 1:ndims(value)];
+    lines = reshape(permute(value, order), value_size(dimension), []);
+    for line_index = 1:size(lines, 2)
+        line = lines(:, line_index);
+        for secret_index = 1:numel(secret_bytes)
+            if line_contains_bytes(line, secret_bytes{secret_index})
+                found = true;
+                return
+            end
+        end
+    end
+end
+end
+
+function found = line_contains_bytes(line, secret)
+secret = uint8(secret(:));
+found = false;
+if numel(line) < numel(secret)
+    return
+end
+
+for first = 1:numel(line) - numel(secret) + 1
+    candidate = line(first:first + numel(secret) - 1);
+    valid_bytes = all(isfinite(candidate)) && ...
+        all(candidate >= 0 & candidate <= 255) && ...
+        all(candidate == floor(candidate));
+    if valid_bytes && isequal(uint8(candidate(:)), secret)
+        found = true;
+        return
+    end
 end
 end
