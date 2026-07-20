@@ -14,15 +14,14 @@ end
 function testThreeLayerElutMatchesReference(testCase)
 config = demo_hierarchical_config();
 sigma = config.sigma;
-seeds = legacy_layer_seeds();
+key_ring = keyed_test_ring();
 
 before = rng;
 cleanup = onCleanup(@() rng(before));
 [ELUT_master, ELUT_trans, ELUT_suff] = ELUT_3L_Gen( ...
-    sigma.master, sigma.trans, sigma.suff, config.T, ...
-    seeds.master, seeds.trans, seeds.suff);
+    sigma.master, sigma.trans, sigma.suff, config.T, key_ring);
 after = rng;
-reference = generate_layer_luts(config.T, sigma, seeds);
+reference = generate_layer_luts(config.T, sigma, key_ring);
 
 verifyEqual(testCase, before, after);
 verifyEqual(testCase, ELUT_master, reference.master);
@@ -32,22 +31,21 @@ verifyEqual(testCase, ELUT_suff, reference.suff);
 integer_sigma = struct("master", uint8(1), "trans", uint8(2), ...
     "suff", uint8(3));
 double_reference = generate_layer_luts(config.T, ...
-    structfun(@double, integer_sigma, "UniformOutput", false), seeds);
+    structfun(@double, integer_sigma, "UniformOutput", false), key_ring);
 [integer_master, integer_trans, integer_suff] = ELUT_3L_Gen( ...
     integer_sigma.master, integer_sigma.trans, integer_sigma.suff, ...
-    uint16(config.T), uint16(seeds.master), uint16(seeds.trans), ...
-    uint16(seeds.suff));
+    uint16(config.T), key_ring);
 verifyEqual(testCase, integer_master, double_reference.master);
 verifyEqual(testCase, integer_trans, double_reference.trans);
 verifyEqual(testCase, integer_suff, double_reference.suff);
 
 verifyError(testCase, @() ELUT_3L_Gen( ...
-    1, 0.5, 2, config.T, seeds.master, seeds.trans, seeds.suff), ...
+    1, 0.5, 2, config.T, key_ring), ...
     "hierarchical:InvalidSigmaOrder");
 verifyError(testCase, @() ELUT_3L_Gen( ...
     sigma.master, sigma.trans, sigma.suff, config.T, ...
-    seeds.master, seeds.trans, seeds.master), ...
-    "hierarchical:DuplicateLayerSeeds");
+    1101, 1102, 1103), ...
+    "MATLAB:TooManyInputs");
 
 clear cleanup
 end
@@ -381,6 +379,9 @@ while isempty(G_zero) == 0
 end
 end
 
-function seeds = legacy_layer_seeds()
-seeds = struct("master", 1101, "trans", 1102, "suff", 1103);
+function key_ring = keyed_test_ring()
+key_ring = struct( ...
+    "K_master", uint8(0:31)', ...
+    "K_trans", uint8(32:63)', ...
+    "K_suff", uint8(64:95)');
 end

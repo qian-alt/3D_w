@@ -76,7 +76,7 @@ config.sigma.trans = 100;
 verifyError(testCase, @() validate_hierarchical_config(config), ...
     "hierarchical:InvalidSigmaOrder");
 verifyError(testCase, ...
-    @() generate_layer_luts(config.T, config.sigma, legacy_layer_seeds()), ...
+    @() generate_layer_luts(config.T, config.sigma, keyed_test_ring()), ...
     "hierarchical:InvalidSigmaOrder");
 end
 
@@ -115,7 +115,7 @@ for index = 1:numel(field_names)
     verifyError(testCase, @() validate_hierarchical_config(config), ...
         "hierarchical:InvalidSigmaOrder");
     verifyError(testCase, @() generate_layer_luts( ...
-        config.T, config.sigma, legacy_layer_seeds()), ...
+        config.T, config.sigma, keyed_test_ring()), ...
         "hierarchical:InvalidSigmaOrder");
 end
 end
@@ -127,7 +127,7 @@ config.sigma = rmfield(config.sigma, "suff");
 verifyError(testCase, @() validate_hierarchical_config(config), ...
     "hierarchical:InvalidSigmaOrder");
 verifyError(testCase, @() generate_layer_luts( ...
-    config.T, config.sigma, legacy_layer_seeds()), ...
+    config.T, config.sigma, keyed_test_ring()), ...
     "hierarchical:InvalidSigmaOrder");
 end
 
@@ -142,81 +142,30 @@ for index = 1:numel(field_names)
     verifyError(testCase, @() validate_hierarchical_config(config), ...
         "hierarchical:InvalidSigmaOrder");
     verifyError(testCase, @() generate_layer_luts( ...
-        config.T, config.sigma, legacy_layer_seeds()), ...
+        config.T, config.sigma, keyed_test_ring()), ...
         "hierarchical:InvalidSigmaOrder");
 end
 end
 
-function testLegacyDuplicateLayerSeeds(testCase)
+function testLegacySeedInputsAreRejected(testCase)
 config = demo_hierarchical_config();
-seeds = legacy_layer_seeds();
-seeds.suff = seeds.master;
+seeds = struct("master", 1101, "trans", 1102, "suff", 1103);
 
 verifyError(testCase, @() generate_layer_luts( ...
     config.T, config.sigma, seeds), ...
-    "hierarchical:DuplicateLayerSeeds");
-end
-
-function testLegacyOutOfRangeLayerSeed(testCase)
-config = demo_hierarchical_config();
-seeds = legacy_layer_seeds();
-seeds.master = 2^40;
-
-verifyError(testCase, @() generate_layer_luts( ...
-    config.T, config.sigma, seeds), ...
-    "hierarchical:InvalidIntegerParameter");
-end
-
-function testLegacyMalformedLayerSeed(testCase)
-config = demo_hierarchical_config();
-seeds = legacy_layer_seeds();
-seeds.trans = [1102, 1103];
-
-verifyError(testCase, @() generate_layer_luts( ...
-    config.T, config.sigma, seeds), ...
-    "hierarchical:InvalidIntegerParameter");
-end
-
-function testLegacyMissingLayerSeedField(testCase)
-config = demo_hierarchical_config();
-seeds = rmfield(legacy_layer_seeds(), "trans");
-
-verifyError(testCase, @() generate_layer_luts( ...
-    config.T, config.sigma, seeds), ...
-    "hierarchical:InvalidIntegerParameter");
+    "hierarchical:InvalidKeyRing");
+verifyError(testCase, @() ELUT_3L_Gen( ...
+    config.sigma.master, config.sigma.trans, config.sigma.suff, ...
+    config.T, seeds.master, seeds.trans, seeds.suff), ...
+    "MATLAB:TooManyInputs");
 end
 
 function testInvalidGeneratorT(testCase)
 config = demo_hierarchical_config();
 
 verifyError(testCase, @() generate_layer_luts( ...
-    0, config.sigma, legacy_layer_seeds()), ...
+    0, config.sigma, keyed_test_ring()), ...
     "hierarchical:InvalidIntegerParameter");
-end
-
-function testLegacySeedLocality(testCase)
-config = demo_hierarchical_config();
-names = ["master", "trans", "suff"];
-seeds = legacy_layer_seeds();
-baseline = generate_layer_luts(config.T, config.sigma, seeds);
-
-for changed_index = 1:numel(names)
-    changed_seeds = seeds;
-    changed_name = names(changed_index);
-    changed_seeds.(changed_name) = changed_seeds.(changed_name) + 100;
-    changed = generate_layer_luts(config.T, config.sigma, changed_seeds);
-
-    for observed_index = 1:numel(names)
-        observed_name = names(observed_index);
-        if observed_index == changed_index
-            verifyNotEqual(testCase, baseline.(observed_name), ...
-                changed.(observed_name));
-        else
-            verifyEqual(testCase, baseline.(observed_name), ...
-                changed.(observed_name));
-        end
-    end
-end
 end
 
 function testInvalidOutputDir(testCase)
@@ -406,8 +355,4 @@ key_ring = struct( ...
     "K_master", uint8(0:31)', ...
     "K_trans", uint8(32:63)', ...
     "K_suff", uint8(64:95)');
-end
-
-function seeds = legacy_layer_seeds()
-seeds = struct("master", 1101, "trans", 1102, "suff", 1103);
 end

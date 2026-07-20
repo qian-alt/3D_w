@@ -273,9 +273,8 @@ layers.suff = sigma.suff .* Key_Stream_Gen( ...
 ~~~
 
 ELUT_3L_Gen accepts the key ring as its fifth argument and delegates to this
-function. Keep the existing seed signatures temporarily as an explicitly
-non-cryptographic legacy baseline so this commit does not break the teaching
-script before Task 5 switches both entry points together.
+function. The final production interface removes the temporary seed signatures;
+fixed 256-bit test keys provide deterministic regression coverage.
 
 - [ ] **Step 5: Run LUT and algebra tests, analyze, and commit**
 

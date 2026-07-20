@@ -193,10 +193,9 @@ contains no usable owner credential: its root key and IV fields are blank.
 The robust workflow requires one explicit config containing a valid owner
 key and IV. Public NIST inputs live only in `demo_hierarchical_config()` and
 the teaching script, where they provide reproducibility but no confidentiality.
-Fixed `layer_seeds` are removed from the default runtime path. A narrowly
-scoped legacy seed entry point may remain only where existing regression tests
-need to compare the pre-key-ring numerical baseline; it must be named and
-documented as non-cryptographic.
+Fixed `layer_seeds` and the legacy seed entry point are removed. Production
+ELUT generation accepts only a validated three-level key ring; deterministic
+tests use fixed 256-bit test keys rather than non-cryptographic layer seeds.
 
 `main_hierarchical.m` exposes conspicuously labeled public demonstration
 `master_key_hex` and `master_iv_hex` values, calls `Key_3L_Gen` after spherical

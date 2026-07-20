@@ -94,20 +94,19 @@ Interface:
 
 ```matlab
 [ELUT_master, ELUT_trans, ELUT_suff] = ...
-    ELUT_3L_Gen(sigma_master, sigma_trans, sigma_suff, T, ...
-    seed_master, seed_trans, seed_suff)
+    ELUT_3L_Gen(sigma_master, sigma_trans, sigma_suff, T, key_ring)
 ```
 
 Responsibilities:
 
 - Validate `0 < sigma_master <= sigma_trans <= sigma_suff`.
-- Validate `T` and three distinct supported RNG seeds.
-- Generate each layer deterministically using an independent `RandStream`.
+- Validate `T` and the three 256-bit keys in `key_ring`.
+- Generate each layer deterministically from its domain-separated SHA-3 stream.
 - Preserve the caller's global RNG state.
 - Return three finite `T`-by-1 Gaussian ELUTs.
 
 The generated values must equal the existing `generate_layer_luts` output for
-the same default configuration.
+the same sigma values and key ring.
 
 ### `G_Gen.m`
 
