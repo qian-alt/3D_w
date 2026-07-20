@@ -4,9 +4,9 @@
 
 **Goal:** Replace fixed three-layer ELUT seeds with the object-bound AES-256-CFB and SHA3-256 hierarchy adapted from the 2023 paper.
 
-**Architecture:** Focused MATLAB functions wrap Java cryptography, extract 128-bit anchors from radius mantissas, derive the key ring, and expand each 256-bit key into a Gaussian ELUT through a domain-separated SHA3 counter stream. Existing projection material and composite-DLUT algebra remain unchanged.
+**Architecture:** Focused pure-MATLAB cryptographic functions, with no JVM or external process dependency, extract 128-bit anchors from radius mantissas, derive the key ring, and expand each 256-bit key into a Gaussian ELUT through a domain-separated SHA3 counter stream. Existing projection material and composite-DLUT algebra remain unchanged.
 
-**Tech Stack:** MATLAB R2025a, MATLAB Unit Test, Java Cryptography Architecture, IEEE-754 binary32 bit operations.
+**Tech Stack:** MATLAB R2025a, MATLAB Unit Test, pure MATLAB SHA3-256 and AES-256-CFB128, IEEE-754 binary32 bit operations.
 
 ---
 
@@ -82,17 +82,23 @@ end
 end
 ~~~
 
-- [ ] **Step 4: Implement the Java crypto wrappers**
+- [ ] **Step 4: Implement self-contained MATLAB crypto primitives**
 
-SHA3_256 validates a uint8 vector, obtains MessageDigest SHA3-256, calls
-digest, and converts Java signed bytes with typecast(int8(raw), "uint8").
+SHA3_256 validates a uint8 vector and implements SHA3-256 using the 1088-bit
+rate, SHA-3 suffix 0x06, final padding bit 0x80, and Keccak-f[1600]. State
+lanes are uint64 and input/output lane bytes use the standard little-endian
+Keccak mapping.
 
-AES_Block_Encrypt validates a 32-byte key and 16-byte block and calls
-AES/ECB/NoPadding for exactly one block. AES_CFB_Encrypt validates a 32-byte
-key, 16-byte IV, and uint8 plaintext vector and calls AES/CFB/NoPadding.
-Malformed input raises hierarchical:InvalidCryptoInput. Provider or policy
-failure raises hierarchical:CryptoUnavailable. Every output is a uint8
-column.
+AES_Block_Encrypt validates a 32-byte key and 16-byte block, expands AES-256
+into 15 round keys, and performs the initial AddRoundKey, 13 full rounds, and
+one final round without MixColumns. AES_CFB_Encrypt validates a 32-byte key,
+16-byte IV, and uint8 plaintext vector, encrypts each feedback block with
+AES_Block_Encrypt, XORs up to 16 plaintext bytes, and feeds each full
+ciphertext segment into the next iteration. Malformed input raises
+hierarchical:InvalidCryptoInput. Every output is a uint8 column.
+
+Do not call Java, shell commands, external executables, SHA-2, SHAKE, or a
+different AES mode.
 
 - [ ] **Step 5: Run tests and Code Analyzer**
 

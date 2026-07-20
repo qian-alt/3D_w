@@ -114,21 +114,26 @@ Secret key-ring fields must not be included in saved public trial artifacts.
 
 ## 5. Cryptographic Runtime
 
-The implementation uses MATLAB's bundled Java Cryptography Architecture:
+The target MATLAB batch runtime has no JVM and exposes no supported built-in
+SHA3-256 or AES API. The implementation therefore uses self-contained MATLAB
+implementations of the standard primitives:
 
 ```text
-MessageDigest: SHA3-256
-Cipher:        AES/CFB/NoPadding
-Block cipher:  AES/ECB/NoPadding (one block; no ECB data mode)
-Key:           AES-256
-CFB segment:   128 bits
+Hash:          SHA3-256 with Keccak-f[1600]
+Block cipher:  AES-256 encryption primitive
+Mode:          CFB with a 128-bit feedback segment
+Padding:       none
 ```
 
-The wrappers validate all sizes before calling Java and convert explicitly
-between MATLAB `uint8` and Java signed bytes. If SHA3-256, AES-256, or the
-required CFB transformation is unavailable, they raise a stable
-`hierarchical:CryptoUnavailable` error rather than silently substituting a
-different algorithm.
+The wrappers validate all sizes before entering the primitive. SHA3 absorbs
+bytes at a 1088-bit rate, applies SHA-3 domain suffix `0x06`, and uses the
+final `0x80` padding bit. AES expands the 256-bit key into 15 round keys and
+uses 14 rounds. CFB encrypts successive feedback blocks with the AES
+encryption primitive and XORs the resulting keystream with plaintext.
+
+The code must not shell out, call Java, or silently substitute SHA-2, SHAKE,
+another AES mode, or a platform-specific random provider. Standard
+known-answer vectors define interoperability.
 
 ## 6. Keyed ELUT Generation
 
