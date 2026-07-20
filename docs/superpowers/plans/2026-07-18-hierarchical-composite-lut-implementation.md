@@ -1,5 +1,9 @@
 # Hierarchical Composite LUT Prototype Implementation Plan
 
+> Historical implementation plan. The current robust API requires an explicit
+> owner configuration. Runnable teaching examples must use
+> `demo_hierarchical_config()`; its published credentials provide no secrecy.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (- [ ]) syntax for tracking.
 
 **Goal:** Build a deterministic MATLAB prototype in which one encrypted 3D mesh supports sufficient, transparent, and master visual-access results, each produced by one user-specific composite D-LUT and carrying exactly one recoverable watermark.
@@ -612,7 +616,7 @@ addpath(repo_dir,fullfile(repo_dir,"hierarchical"));
 end
 
 function testThreeTraceableLevels(testCase)
-trial = run_hierarchical_trial(default_hierarchical_config());
+trial = run_hierarchical_trial(demo_hierarchical_config());
 expected = sort(["original";"encrypted";"sufficient";"transparent";"master"]);
 verifyEqual(testCase,sort(string(fieldnames(trial.points))),expected);
 for state = expected'
@@ -649,7 +653,7 @@ end
 end
 
 function testFixedSeedsReproduceGeometryAndQuality(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 first = run_hierarchical_trial(config);
 second = run_hierarchical_trial(config);
 verifyEqual(testCase,first.points,second.points);
@@ -778,7 +782,7 @@ Expected final result: both tests pass, all three clean watermark accuracies equ
 If the hierarchy fails, run this diagnostic:
 
 ~~~powershell
-matlab -batch "addpath('hierarchical'); t=run_hierarchical_trial(); disp(t.results)"
+matlab -batch "addpath('hierarchical'); t=run_hierarchical_trial(demo_hierarchical_config()); disp(t.results)"
 ~~~
 
 Change only the three sigma values in default_hierarchical_config.m while preserving 0 < master <= trans <= suff. Do not alter the composite equations or weaken the 1.0 accuracy assertions. If encrypted radii become nonpositive, reduce the sigma triplet.
@@ -821,7 +825,7 @@ addpath(repo_dir,fullfile(repo_dir,"hierarchical"));
 end
 
 function testCompleteArtifactSet(testCase)
-trial = run_hierarchical_trial(default_hierarchical_config());
+trial = run_hierarchical_trial(demo_hierarchical_config());
 output_dir = string(tempname);
 cleanup = onCleanup(@() rmdir(output_dir,"s"));
 save_hierarchical_outputs(trial,output_dir);
@@ -881,7 +885,7 @@ Create hierarchical/run_hierarchical_demo.m:
 function trial = run_hierarchical_demo()
 repo_dir = fileparts(fileparts(mfilename("fullpath")));
 addpath(repo_dir,fullfile(repo_dir,"hierarchical"));
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 trial = run_hierarchical_trial(config);
 save_hierarchical_outputs(trial,config.output_dir);
 disp(trial.results);
