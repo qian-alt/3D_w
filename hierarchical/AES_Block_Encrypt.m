@@ -2,6 +2,7 @@ function ciphertext = AES_Block_Encrypt(key, block)
 %AES_BLOCK_ENCRYPT Encrypt one block with the pure MATLAB AES-256 primitive.
 %   The function performs raw AES-256 ECB block encryption with no padding.
 %   It does not use Java, a toolbox provider, or an external process.
+%   This implementation is not hardened against side-channel attacks.
 
 if nargin ~= 2 || ~is_valid_byte_vector(key) || numel(key) ~= 32 || ...
         ~is_valid_byte_vector(block) || numel(block) ~= 16

@@ -1,6 +1,10 @@
 function ciphertext = AES_CFB_Encrypt(key, iv, plaintext)
 %AES_CFB_ENCRYPT Encrypt bytes with pure MATLAB AES-256-CFB128.
 %   No padding, Java, toolbox provider, or external process is used.
+%   CFB provides confidentiality only, not authentication. Never reuse a
+%   key/IV pair. This pure MATLAB AES is not side-channel hardened.
+%   The key schedule is recomputed per block; key-ring calls use one block,
+%   so long-message schedule reuse is deferred.
 
 if nargin ~= 3 || ~is_valid_byte_vector(key) || numel(key) ~= 32 || ...
         ~is_valid_byte_vector(iv) || numel(iv) ~= 16 || ...

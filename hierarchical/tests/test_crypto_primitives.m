@@ -56,6 +56,19 @@ expected = Hex_To_Bytes(strcat( ...
 verifyEqual(testCase, actual, expected);
 end
 
+function testSha3RateBoundaryMessages(testCase)
+lengths = [135, 136, 137];
+expected = { ...
+    "fded8fd9d6551c601eeb3b7c6bc5e5cfd8aad1d015b7e9aaa9c9b9475231d5e2", ...
+    "cf3ccff92480a29160c2d38317c430e14749bfee1788106957dfe73f8c4930e5", ...
+    "ce9d7dc90913ee5d92745019479a5352c6d6279bef18ed07dc0a83ee8084daca"};
+
+for index = 1:numel(lengths)
+    data = uint8(mod((0:lengths(index) - 1)', 256));
+    verifyEqual(testCase, SHA3_256(data), Hex_To_Bytes(expected{index}));
+end
+end
+
 function testSha3RejectsMalformedInput(testCase)
 verifyError(testCase, @() SHA3_256(double.empty(0, 1)), ...
     "hierarchical:InvalidCryptoInput");

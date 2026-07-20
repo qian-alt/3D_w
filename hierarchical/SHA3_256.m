@@ -16,8 +16,13 @@ padded(numel(message) + 1) = bitxor( ...
     padded(numel(message) + 1), uint8(6));
 padded(end) = bitor(padded(end), uint8(128));
 
+persistent round_constants rotations
+if isempty(round_constants)
+    round_constants = keccak_round_constants();
+    rotations = keccak_rotation_offsets();
+end
+
 state = zeros(25, 1, "uint64");
-round_constants = keccak_round_constants();
 for block_start = 1:rate:numel(padded)
     block = padded(block_start:block_start + rate - 1);
     for lane = 0:16
@@ -31,7 +36,7 @@ for block_start = 1:rate:numel(padded)
         end
         state(lane_index) = bitxor(state(lane_index), lane_value);
     end
-    state = keccak_f1600(state, round_constants);
+    state = keccak_f1600(state, round_constants, rotations);
 end
 
 digest = zeros(32, 1, "uint8");
@@ -50,22 +55,17 @@ function valid = is_valid_byte_vector(value)
 valid = isa(value, "uint8") && isreal(value) && isvector(value);
 end
 
-function state = keccak_f1600(state, round_constants)
-rotations = [ ...
-     0,  1, 62, 28, 27, ...
-    36, 44,  6, 55, 20, ...
-     3, 10, 43, 25, 39, ...
-    41, 45, 15, 21,  8, ...
-    18,  2, 61, 56, 14];
+function state = keccak_f1600(state, round_constants, rotations)
+column_parity = zeros(5, 1, "uint64");
+theta_delta = zeros(5, 1, "uint64");
+permuted = zeros(25, 1, "uint64");
 
 for round = 1:24
-    column_parity = zeros(5, 1, "uint64");
     for x = 1:5
         column_parity(x) = bitxor(bitxor(state(x), state(x + 5)), ...
             bitxor(bitxor(state(x + 10), state(x + 15)), state(x + 20)));
     end
 
-    theta_delta = zeros(5, 1, "uint64");
     for x = 1:5
         previous = mod(x - 2, 5) + 1;
         next = mod(x, 5) + 1;
@@ -77,7 +77,6 @@ for round = 1:24
             state(x + 5 * y) = bitxor(state(x + 5 * y), theta_delta(x));
         end
     end
-    permuted = zeros(25, 1, "uint64");
     for x = 0:4
         for y = 0:4
             new_x = y;
@@ -127,4 +126,13 @@ low = hex2dec([ ...
     "80008081" "00008080" "80000001" "80008008"]);
 constants = bitor(bitshift(uint64(high), 32), uint64(low));
 constants = constants(:);
+end
+
+function rotations = keccak_rotation_offsets()
+rotations = [ ...
+     0,  1, 62, 28, 27, ...
+    36, 44,  6, 55, 20, ...
+     3, 10, 43, 25, 39, ...
+    41, 45, 15, 21,  8, ...
+    18,  2, 61, 56, 14];
 end
