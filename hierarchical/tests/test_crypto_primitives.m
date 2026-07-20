@@ -16,7 +16,7 @@ verifyClass(testCase, actual, "uint8");
 verifySize(testCase, actual, [4, 1]);
 verifyEqual(testCase, actual, uint8([0; 171; 205; 255]));
 
-verifyEqual(testCase, Hex_To_Bytes(''), uint8.empty(0, 1));
+verifyEqual(testCase, Hex_To_Bytes(""), uint8.empty(0, 1));
 end
 
 function testHexToBytesRejectsMalformedText(testCase)
@@ -25,6 +25,8 @@ verifyError(testCase, @() Hex_To_Bytes("0g"), "hierarchical:InvalidHex");
 verifyError(testCase, @() Hex_To_Bytes(["00", "11"]), ...
     "hierarchical:InvalidHex");
 verifyError(testCase, @() Hex_To_Bytes(['0'; '0']), ...
+    "hierarchical:InvalidHex");
+verifyError(testCase, @() Hex_To_Bytes(''), ...
     "hierarchical:InvalidHex");
 verifyError(testCase, @() Hex_To_Bytes(char.empty(0, 1)), ...
     "hierarchical:InvalidHex");

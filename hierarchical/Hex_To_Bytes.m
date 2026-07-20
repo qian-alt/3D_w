@@ -4,7 +4,7 @@ function bytes = Hex_To_Bytes(text)
 %   dependency.
 
 valid_text = (isstring(text) && isscalar(text) && ~ismissing(text)) || ...
-    (ischar(text) && (isrow(text) || isequal(size(text), [0, 0])));
+    (ischar(text) && isrow(text));
 if ~valid_text
     error("hierarchical:InvalidHex", ...
         "Hex input must be a nonmissing text scalar or row char vector.");
