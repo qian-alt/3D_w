@@ -27,8 +27,7 @@ ciphertext = state(:);
 end
 
 function valid = is_valid_byte_vector(value)
-valid = isa(value, "uint8") && isreal(value) && ...
-    (isempty(value) || isvector(value));
+valid = isa(value, "uint8") && isreal(value) && isvector(value);
 end
 
 function round_keys = aes_key_schedule(key)

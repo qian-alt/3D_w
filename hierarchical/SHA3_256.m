@@ -47,8 +47,7 @@ end
 end
 
 function valid = is_valid_byte_vector(value)
-valid = isa(value, "uint8") && isreal(value) && ...
-    (isempty(value) || isvector(value));
+valid = isa(value, "uint8") && isreal(value) && isvector(value);
 end
 
 function state = keccak_f1600(state, round_constants)
