@@ -159,7 +159,7 @@ end
 function testDoesNotChangeGlobalRngState(testCase)
 rng(20260720, "twister");
 state_before = rng;
-cleanup = onCleanup(@() rng(state_before)); %#ok<NASGU>
+cleanup = onCleanup(@() rng(state_before));
 
 Key_3L_Gen(makeRadii(), nistKeyHex(), nistIvHex());
 
