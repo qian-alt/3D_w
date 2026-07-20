@@ -12,9 +12,9 @@ testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
 rng_cleanup = preserve_rng(); %#ok<NASGU>
 rng(4517, "twister");
 before = rng;
-first = run_hierarchical_trial();
+fixed_config = demo_hierarchical_config();
+first = run_hierarchical_trial(fixed_config);
 after_first = rng;
-fixed_config = default_hierarchical_config();
 second = run_hierarchical_trial(fixed_config);
 after_second = rng;
 
@@ -25,6 +25,11 @@ testCase.TestData.rng_before = before;
 testCase.TestData.rng_after_first = after_first;
 testCase.TestData.rng_after_second = after_second;
 clear rng_cleanup
+end
+
+function testTrialRequiresExplicitOwnerCredentials(testCase)
+verifyError(testCase, @() run_hierarchical_trial(), ...
+    "hierarchical:MissingOwnerCredentials");
 end
 
 function testMeshQualityMetricsExactAndNonfiniteSnr(testCase)
@@ -63,12 +68,17 @@ for index = 1:numel(invalid_pairs)
 end
 end
 
-function testDefaultTrialGeometryResultsAndPackages(testCase)
+function testDemoTrialGeometryResultsAndPackages(testCase)
 trial = testCase.TestData.first;
 levels = ["sufficient", "transparent", "master"];
 states = ["original"; "encrypted"; levels'];
 
 verifyEqual(testCase, trial.config, testCase.TestData.fixed_config);
+expected_key_ring = Key_3L_Gen(trial.mesh.r, ...
+    trial.config.master_key_hex, trial.config.master_iv_hex);
+verifyEqual(testCase, trial.key_ring, expected_key_ring);
+verifyEqual(testCase, trial.layers, generate_layer_luts( ...
+    trial.config.T, trial.config.sigma, trial.key_ring));
 verifyEqual(testCase, trial.points.original, trial.mesh.points);
 verifyEqual(testCase, sort(string(fieldnames(trial.points))), ...
     sort(states));
@@ -130,6 +140,7 @@ for level = levels
     verifyFalse(testCase, any(contains(package_fields, "ELUT")));
     verifyFalse(testCase, any(isfield(package.projection, ...
         ["G", "A", "index_sd", "delta"])));
+    verifyFalse(testCase, has_owner_key_material(package));
 end
 
 expected_lut_bytes = [3 * trial.config.T * 8; 0; ...
@@ -141,7 +152,7 @@ verifyGreaterThanOrEqual(testCase, trial.results.runtime_seconds, ...
 verifyTrue(testCase, all(isfinite(trial.results.runtime_seconds)));
 end
 
-function testDefaultTrialReturnsPositiveRadii(testCase)
+function testDemoTrialReturnsPositiveRadii(testCase)
 trial = testCase.TestData.first;
 states = ["original"; "encrypted"; "sufficient"; ...
     "transparent"; "master"];
@@ -188,6 +199,7 @@ verifyEqual(testCase, testCase.TestData.rng_after_second, ...
     testCase.TestData.rng_before);
 verifyEqual(testCase, first.config, second.config);
 verifyEqual(testCase, first.mesh, second.mesh);
+verifyEqual(testCase, first.key_ring, second.key_ring);
 verifyEqual(testCase, first.layers, second.layers);
 verifyEqual(testCase, first.shared, second.shared);
 verifyEqual(testCase, first.watermark, second.watermark);
@@ -225,4 +237,27 @@ end
 function cleanup = preserve_rng()
 previous_rng = rng;
 cleanup = onCleanup(@() rng(previous_rng));
+end
+
+function found = has_owner_key_material(value)
+forbidden = ["key_ring", "master_key_hex", "master_iv_hex", ...
+    "K_master", "K_trans", "K_suff", "IV_master", "IV_trans", ...
+    "IV_suff", "B0_master", "B0_trans", "C0_master", "C0_trans"];
+found = false;
+if ~isstruct(value)
+    return
+end
+for index = 1:numel(value)
+    names = string(fieldnames(value(index)));
+    if any(ismember(names, forbidden))
+        found = true;
+        return
+    end
+    for name = names'
+        if has_owner_key_material(value(index).(name))
+            found = true;
+            return
+        end
+    end
+end
 end

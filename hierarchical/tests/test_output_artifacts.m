@@ -12,7 +12,8 @@ testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
 output_dir = tempname;
 testCase.TestData.output_cleanup = onCleanup( ...
     @() remove_directory(output_dir));
-testCase.TestData.trial = run_hierarchical_trial();
+testCase.TestData.trial = run_hierarchical_trial( ...
+    demo_hierarchical_config());
 testCase.TestData.output_dir = output_dir;
 save_hierarchical_outputs(testCase.TestData.trial, output_dir);
 end
@@ -78,10 +79,10 @@ verifyEqual(testCase, string(mesh_folder), "");
 verifyEqual(testCase, string(mesh_stem) + string(mesh_extension), ...
     saved.public_config.mesh_name);
 
-forbidden = ["watermark", "seed", "path", "output_dir", "WLUT", ...
-    "LUT", "layers", "shared", "client_packages", "points", ...
-    "radii", "key"];
-all_names = lower(string(fieldnames(saved.public_config)));
+forbidden = ["watermark", "key", "iv", "anchor", "b0", "cipher", ...
+    "elut", "lut", "seed", "path", "output_dir", "layers", ...
+    "shared", "client_packages", "points", "radii"];
+all_names = lower(recursive_field_names(saved.public_config));
 for name = lower(forbidden)
     verifyFalse(testCase, any(contains(all_names, name)));
 end
@@ -94,10 +95,18 @@ public_numbers = [saved.public_config.L, ...
     saved.public_config.sigma.master, ...
     saved.public_config.sigma.trans, ...
     saved.public_config.sigma.suff];
-secret_seeds = [trial.config.layer_seeds.master, ...
-    trial.config.layer_seeds.trans, trial.config.layer_seeds.suff, ...
-    trial.config.shared_seed, trial.config.user_seed];
-verifyFalse(testCase, any(ismember(public_numbers, secret_seeds)));
+verifyFalse(testCase, isfield(trial.config, "layer_seeds"));
+reproducibility_seeds = [trial.config.shared_seed, trial.config.user_seed];
+verifyFalse(testCase, any(ismember(public_numbers, reproducibility_seeds)));
+verifyFalse(testCase, contains_secret_material(saved, trial));
+end
+
+function testSecretScannerDetectsNeutralNestedByteSequence(testCase)
+trial = testCase.TestData.trial;
+neutral = struct("payload", {{uint8(7), ...
+    [uint8(8); trial.key_ring.K_trans; uint8(9)]}});
+
+verifyTrue(testCase, contains_secret_material(neutral, trial));
 end
 
 function testInvalidInputsFailBeforeCreatingOutputs(testCase)
@@ -331,7 +340,7 @@ path_before = path;
 output_dir = tempname;
 cleanup = onCleanup(@() restore_path_and_remove_output( ...
     path_before, output_dir));
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.output_dir = output_dir;
 evalc("run_hierarchical_demo(config);");
 verifyEqual(testCase, path, path_before);
@@ -339,7 +348,7 @@ clear cleanup
 end
 
 function trials = basic_invalid_trials(trial)
-trials = cell(7, 1);
+trials = cell(8, 1);
 trials{1} = rmfield(trial, "results");
 trials{2} = trial;
 trials{2}.points = rmfield(trial.points, "master");
@@ -352,7 +361,9 @@ trials{5}.mesh.connectivity(1, 1) = 0;
 trials{6} = trial;
 trials{6}.results = trial.results(:, 1:end - 1);
 trials{7} = trial;
-trials{7}.config = rmfield(trial.config, "layer_seeds");
+trials{7}.config = rmfield(trial.config, "master_key_hex");
+trials{8} = trial;
+trials{8}.config = rmfield(trial.config, "master_iv_hex");
 end
 
 function trials = domain_invalid_trials(trial)
@@ -454,5 +465,131 @@ end
 function remove_directory(path)
 if isfolder(path)
     rmdir(path, "s");
+end
+end
+
+function names = recursive_field_names(value)
+names = strings(0, 1);
+if isstruct(value)
+    for index = 1:numel(value)
+        fields = string(fieldnames(value(index)));
+        names = [names; fields]; %#ok<AGROW>
+        for field = fields'
+            names = [names; recursive_field_names( ...
+                value(index).(field))]; %#ok<AGROW>
+        end
+    end
+elseif istable(value)
+    fields = string(value.Properties.VariableNames)';
+    names = [names; fields];
+    for field = fields'
+        names = [names; recursive_field_names(value.(field))]; %#ok<AGROW>
+    end
+elseif iscell(value)
+    for index = 1:numel(value)
+        names = [names; recursive_field_names(value{index})]; %#ok<AGROW>
+    end
+end
+end
+
+function found = contains_secret_material(value, trial)
+ring_fields = string(fieldnames(trial.key_ring));
+secret_bytes = cell(numel(ring_fields), 1);
+for index = 1:numel(ring_fields)
+    secret_bytes{index} = trial.key_ring.(ring_fields(index));
+end
+secret_text = [string(trial.config.master_key_hex), ...
+    string(trial.config.master_iv_hex)];
+found = contains_secret_value(value, secret_bytes, secret_text);
+end
+
+function found = contains_secret_value(value, secret_bytes, secret_text)
+if isstruct(value)
+    found = false;
+    for index = 1:numel(value)
+        fields = string(fieldnames(value(index)));
+        for field = fields'
+            if contains_secret_value( ...
+                    value(index).(field), secret_bytes, secret_text)
+                found = true;
+                return
+            end
+        end
+    end
+elseif istable(value)
+    found = false;
+    for field = string(value.Properties.VariableNames)
+        if contains_secret_value(value.(field), secret_bytes, secret_text)
+            found = true;
+            return
+        end
+    end
+elseif iscell(value)
+    found = false;
+    for index = 1:numel(value)
+        if contains_secret_value(value{index}, secret_bytes, secret_text)
+            found = true;
+            return
+        end
+    end
+elseif ischar(value) || isstring(value)
+    text_values = string(value);
+    text_values = lower(text_values(~ismissing(text_values)));
+    found = false;
+    for secret = lower(secret_text)
+        if any(contains(text_values, secret), "all")
+            found = true;
+            return
+        end
+    end
+elseif isnumeric(value)
+    found = numeric_contains_secret(value, secret_bytes);
+else
+    found = false;
+end
+end
+
+function found = numeric_contains_secret(value, secret_bytes)
+found = false;
+if isempty(value) || ~isreal(value)
+    return
+end
+
+value_size = size(value);
+for dimension = 1:ndims(value)
+    if value_size(dimension) == 1
+        continue
+    end
+    order = [dimension, 1:dimension - 1, ...
+        dimension + 1:ndims(value)];
+    lines = reshape(permute(value, order), value_size(dimension), []);
+    for line_index = 1:size(lines, 2)
+        line = lines(:, line_index);
+        for secret_index = 1:numel(secret_bytes)
+            if line_contains_bytes(line, secret_bytes{secret_index})
+                found = true;
+                return
+            end
+        end
+    end
+end
+end
+
+function found = line_contains_bytes(line, secret)
+secret = uint8(secret(:));
+found = false;
+if numel(line) < numel(secret)
+    return
+end
+
+for first = 1:numel(line) - numel(secret) + 1
+    candidate = line(first:first + numel(secret) - 1);
+    valid_bytes = all(isfinite(candidate)) && ...
+        all(candidate >= 0 & candidate <= 255) && ...
+        all(candidate == floor(candidate));
+    if valid_bytes && isequal(uint8(candidate(:)), secret)
+        found = true;
+        return
+    end
 end
 end

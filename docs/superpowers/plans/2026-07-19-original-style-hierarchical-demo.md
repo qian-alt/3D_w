@@ -1,5 +1,9 @@
 # Original-Style Hierarchical MATLAB Demo Implementation Plan
 
+> Historical implementation plan. The current robust API requires an explicit
+> owner configuration. Runnable teaching examples must use
+> `demo_hierarchical_config()`; its published credentials provide no secrecy.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add an original-paper-style MATLAB script and four focused `*_Gen.m` functions that expose every important three-level LUT intermediate in the workspace without changing the tested prototype results.
@@ -313,7 +317,7 @@ Append:
 
 ```matlab
 function testTeachingScriptMatchesRobustTrial(testCase)
-reference = run_hierarchical_trial(default_hierarchical_config());
+reference = run_hierarchical_trial(demo_hierarchical_config());
 script_path = fullfile(testCase.TestData.repo_dir, ...
     "hierarchical", "main_hierarchical.m");
 command = "run('" + replace(string(script_path), "'", "''") + "')";
