@@ -1,13 +1,15 @@
 function trial = run_hierarchical_trial(config)
+if nargin == 0
+    error("hierarchical:MissingOwnerCredentials", ...
+        "Provide one config with an explicit owner key and IV.");
+elseif nargin ~= 1
+    error("hierarchical:InvalidConfig", ...
+        "Expected exactly one config struct.");
+end
+
 previous_rng = rng;
 rng_cleanup = onCleanup(@() rng(previous_rng));
 
-if nargin == 0
-    config = default_hierarchical_config();
-elseif nargin ~= 1
-    error("hierarchical:InvalidConfig", ...
-        "Expected zero arguments or one config struct.");
-end
 validate_hierarchical_config(config);
 
 mesh = preprocess_mesh(config.mesh_path);

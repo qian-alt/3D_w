@@ -6,7 +6,7 @@ path_cleanup = onCleanup(@() path(caller_path));
 addpath(repo_dir, hierarchical_dir);
 
 if nargin == 0
-    config = default_hierarchical_config();
+    config = demo_hierarchical_config();
 elseif nargin ~= 1
     error("hierarchical:InvalidConfig", ...
         "Expected zero arguments or one config struct.");

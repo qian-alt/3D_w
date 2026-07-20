@@ -12,9 +12,9 @@ testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
 rng_cleanup = preserve_rng(); %#ok<NASGU>
 rng(4517, "twister");
 before = rng;
-first = run_hierarchical_trial();
+fixed_config = demo_hierarchical_config();
+first = run_hierarchical_trial(fixed_config);
 after_first = rng;
-fixed_config = default_hierarchical_config();
 second = run_hierarchical_trial(fixed_config);
 after_second = rng;
 
@@ -25,6 +25,11 @@ testCase.TestData.rng_before = before;
 testCase.TestData.rng_after_first = after_first;
 testCase.TestData.rng_after_second = after_second;
 clear rng_cleanup
+end
+
+function testTrialRequiresExplicitOwnerCredentials(testCase)
+verifyError(testCase, @() run_hierarchical_trial(), ...
+    "hierarchical:MissingOwnerCredentials");
 end
 
 function testMeshQualityMetricsExactAndNonfiniteSnr(testCase)
@@ -63,7 +68,7 @@ for index = 1:numel(invalid_pairs)
 end
 end
 
-function testDefaultTrialGeometryResultsAndPackages(testCase)
+function testDemoTrialGeometryResultsAndPackages(testCase)
 trial = testCase.TestData.first;
 levels = ["sufficient", "transparent", "master"];
 states = ["original"; "encrypted"; levels'];
@@ -147,7 +152,7 @@ verifyGreaterThanOrEqual(testCase, trial.results.runtime_seconds, ...
 verifyTrue(testCase, all(isfinite(trial.results.runtime_seconds)));
 end
 
-function testDefaultTrialReturnsPositiveRadii(testCase)
+function testDemoTrialReturnsPositiveRadii(testCase)
 trial = testCase.TestData.first;
 states = ["original"; "encrypted"; "sufficient"; ...
     "transparent"; "master"];

@@ -12,7 +12,7 @@ testCase.TestData.repo_dir = repo_dir;
 end
 
 function testThreeLayerElutMatchesReference(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 sigma = config.sigma;
 seeds = legacy_layer_seeds();
 
@@ -53,7 +53,7 @@ clear cleanup
 end
 
 function testMappingGeneratorMatchesOriginalRules(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 previous_rng = rng;
 cleanup = onCleanup(@() rng(previous_rng));
 T = 24;
@@ -94,7 +94,7 @@ end
 function testWatermarkLutGenerator(testCase)
 entry_rng = rng;
 cleanup = onCleanup(@() rng(entry_rng));
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 rng(config.shared_seed, "twister");
 [G, ~] = G_Gen(config.T, config.L, config.S);
 
@@ -164,7 +164,7 @@ end
 function testThreeCompositeDlutDefinitions(testCase)
 entry_rng = rng;
 cleanup = onCleanup(@() rng(entry_rng));
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 sigma = config.sigma;
 key_ring = Key_3L_Gen((900:918)', ...
     config.master_key_hex, config.master_iv_hex);
@@ -194,7 +194,7 @@ end
 function testTeachingScriptMatchesRobustTrial(testCase)
 entry_rng = rng;
 rng_cleanup = onCleanup(@() rng(entry_rng));
-reference = run_hierarchical_trial(default_hierarchical_config());
+reference = run_hierarchical_trial(demo_hierarchical_config());
 script_path = fullfile(testCase.TestData.repo_dir, ...
     "hierarchical", "main_hierarchical.m");
 temporary_output = string(tempname);

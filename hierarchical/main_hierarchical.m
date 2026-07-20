@@ -17,6 +17,10 @@ num_vertex_w = 640;
 sigma_master = 0.05;
 sigma_trans = 0.05;
 sigma_suff = 50;
+
+%% PUBLIC DEMONSTRATION CREDENTIALS - NOT SECRETS
+% These published NIST values exist only for teaching and reproducibility.
+% They provide no confidentiality and must not be used for robust trials.
 master_key_hex = ...
     "603deb1015ca71be2b73aef0857d7781" + ...
     "1f352c073b6108d72d9810a30914dff4";

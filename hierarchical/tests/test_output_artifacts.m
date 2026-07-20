@@ -12,7 +12,8 @@ testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
 output_dir = tempname;
 testCase.TestData.output_cleanup = onCleanup( ...
     @() remove_directory(output_dir));
-testCase.TestData.trial = run_hierarchical_trial();
+testCase.TestData.trial = run_hierarchical_trial( ...
+    demo_hierarchical_config());
 testCase.TestData.output_dir = output_dir;
 save_hierarchical_outputs(testCase.TestData.trial, output_dir);
 end
@@ -339,7 +340,7 @@ path_before = path;
 output_dir = tempname;
 cleanup = onCleanup(@() restore_path_and_remove_output( ...
     path_before, output_dir));
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.output_dir = output_dir;
 evalc("run_hierarchical_demo(config);");
 verifyEqual(testCase, path, path_before);

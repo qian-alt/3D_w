@@ -289,6 +289,7 @@ git commit -m "feat: generate ELUTs from full hierarchical keys"
 
 **Files:**
 - Modify: hierarchical/default_hierarchical_config.m
+- Create: hierarchical/demo_hierarchical_config.m
 - Modify: hierarchical/validate_hierarchical_config.m
 - Modify: hierarchical/run_hierarchical_trial.m
 - Modify: hierarchical/main_hierarchical.m
@@ -309,17 +310,26 @@ artifact forbidden names with iv, anchor, b0, ciphertext, and key_ring.
 matlab -batch "r=runtests({'hierarchical/tests/test_hierarchical_trial.m','hierarchical/tests/test_output_artifacts.m'}); assertSuccess(r);"
 ~~~
 
-- [ ] **Step 3: Replace default layer seeds with demonstration root inputs**
+- [ ] **Step 3: Separate the owner template from demonstration root inputs**
 
 ~~~matlab
+% default_hierarchical_config.m
+config.master_key_hex = "";
+config.master_iv_hex = "";
+
+% demo_hierarchical_config.m, for teaching/reproducibility only
+config = default_hierarchical_config();
 config.master_key_hex = [ ...
     "603deb1015ca71be2b73aef0857d7781" ...
     "f352c073b6108d72d9810a30914dff4"];
 config.master_iv_hex = "000102030405060708090a0b0c0d0e0f";
 ~~~
 
-Keep shared_seed and user_seed for reproducibility. Validate the new fields as
-scalar hexadecimal text and remove layer_seeds from required fields.
+Keep shared_seed and user_seed for reproducibility. Validate supplied root
+fields as nonempty scalar hexadecimal text and remove layer_seeds from
+required fields. `run_hierarchical_trial` requires one explicit config;
+`run_hierarchical_demo` may select the public demo config when called with no
+arguments. The published NIST values provide no confidentiality.
 
 - [ ] **Step 4: Derive the ring after mesh preprocessing**
 
@@ -408,7 +418,7 @@ Expected: no findings.
 - [ ] **Step 3: Run a clean end-to-end demo**
 
 ~~~powershell
-matlab -batch "c=default_hierarchical_config(); c.output_dir=string(tempname); t=run_hierarchical_demo(c); assert(all(t.results.watermark_accuracy(3:5)==1)); disp(t.results);"
+matlab -batch "c=demo_hierarchical_config(); c.output_dir=string(tempname); t=run_hierarchical_demo(c); assert(all(t.results.watermark_accuracy(3:5)==1)); disp(t.results);"
 ~~~
 
 Expected: seven artifacts, three watermark accuracies equal to one, and finite

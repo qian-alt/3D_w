@@ -10,12 +10,22 @@ testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
     fullfile(repo_dir, "hierarchical")));
 end
 
-function testDefaultsAndDeterminism(testCase)
+function testDefaultTemplateHasNoOwnerCredentials(testCase)
 config = default_hierarchical_config();
-verifyWarningFree(testCase, @() validate_hierarchical_config(config));
 verifyTrue(testCase, isfield(config, "master_key_hex"));
 verifyTrue(testCase, isfield(config, "master_iv_hex"));
 verifyFalse(testCase, isfield(config, "layer_seeds"));
+verifyEqual(testCase, config.master_key_hex, "");
+verifyEqual(testCase, config.master_iv_hex, "");
+verifyError(testCase, @() validate_hierarchical_config(config), ...
+    "hierarchical:InvalidKeyRingInput");
+verifyError(testCase, @() run_hierarchical_trial(config), ...
+    "hierarchical:InvalidKeyRingInput");
+end
+
+function testDemoConfigAndLayerDeterminism(testCase)
+config = demo_hierarchical_config();
+verifyWarningFree(testCase, @() validate_hierarchical_config(config));
 verifyEqual(testCase, config.master_key_hex, ...
     "603deb1015ca71be2b73aef0857d7781" + ...
     "1f352c073b6108d72d9810a30914dff4");
@@ -43,7 +53,7 @@ function testInvalidRootKeyAndIvInputs(testCase)
 invalid_keys = {repmat('0', 1, 63), repmat('0', 1, 65), ...
     [repmat('0', 1, 63), 'g'], ["00", "11"]};
 for index = 1:numel(invalid_keys)
-    config = default_hierarchical_config();
+    config = demo_hierarchical_config();
     config.master_key_hex = invalid_keys{index};
     verifyError(testCase, @() validate_hierarchical_config(config), ...
         "hierarchical:InvalidKeyRingInput");
@@ -52,7 +62,7 @@ end
 invalid_ivs = {repmat('0', 1, 31), repmat('0', 1, 33), ...
     [repmat('0', 1, 31), 'g'], ["00", "11"]};
 for index = 1:numel(invalid_ivs)
-    config = default_hierarchical_config();
+    config = demo_hierarchical_config();
     config.master_iv_hex = invalid_ivs{index};
     verifyError(testCase, @() validate_hierarchical_config(config), ...
         "hierarchical:InvalidKeyRingInput");
@@ -60,7 +70,7 @@ end
 end
 
 function testInvalidSigmaOrder(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.sigma.trans = 100;
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -71,7 +81,7 @@ verifyError(testCase, ...
 end
 
 function testInsufficientAssignments(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.T = config.L * config.S - 1;
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -79,7 +89,7 @@ verifyError(testCase, @() validate_hierarchical_config(config), ...
 end
 
 function testNonnumericCount(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.L = "bad";
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -87,7 +97,7 @@ verifyError(testCase, @() validate_hierarchical_config(config), ...
 end
 
 function testNonscalarSeed(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.shared_seed = [1, 2];
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -99,7 +109,7 @@ field_names = ["master", "trans", "suff"];
 invalid_values = {[0.5, 1], [], {"bad"}};
 
 for index = 1:numel(field_names)
-    config = default_hierarchical_config();
+    config = demo_hierarchical_config();
     config.sigma.(field_names(index)) = invalid_values{index};
 
     verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -111,7 +121,7 @@ end
 end
 
 function testMissingSigmaField(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.sigma = rmfield(config.sigma, "suff");
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -126,7 +136,7 @@ field_names = ["master", "trans"];
 invalid_values = {NaN, Inf};
 
 for index = 1:numel(field_names)
-    config = default_hierarchical_config();
+    config = demo_hierarchical_config();
     config.sigma.(field_names(index)) = invalid_values{index};
 
     verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -138,7 +148,7 @@ end
 end
 
 function testLegacyDuplicateLayerSeeds(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 seeds = legacy_layer_seeds();
 seeds.suff = seeds.master;
 
@@ -148,7 +158,7 @@ verifyError(testCase, @() generate_layer_luts( ...
 end
 
 function testLegacyOutOfRangeLayerSeed(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 seeds = legacy_layer_seeds();
 seeds.master = 2^40;
 
@@ -158,7 +168,7 @@ verifyError(testCase, @() generate_layer_luts( ...
 end
 
 function testLegacyMalformedLayerSeed(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 seeds = legacy_layer_seeds();
 seeds.trans = [1102, 1103];
 
@@ -168,7 +178,7 @@ verifyError(testCase, @() generate_layer_luts( ...
 end
 
 function testLegacyMissingLayerSeedField(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 seeds = rmfield(legacy_layer_seeds(), "trans");
 
 verifyError(testCase, @() generate_layer_luts( ...
@@ -177,7 +187,7 @@ verifyError(testCase, @() generate_layer_luts( ...
 end
 
 function testInvalidGeneratorT(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 
 verifyError(testCase, @() generate_layer_luts( ...
     0, config.sigma, legacy_layer_seeds()), ...
@@ -185,7 +195,7 @@ verifyError(testCase, @() generate_layer_luts( ...
 end
 
 function testLegacySeedLocality(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 names = ["master", "trans", "suff"];
 seeds = legacy_layer_seeds();
 baseline = generate_layer_luts(config.T, config.sigma, seeds);
@@ -210,7 +220,7 @@ end
 end
 
 function testInvalidOutputDir(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.output_dir = ["first", "second"];
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -218,7 +228,7 @@ verifyError(testCase, @() validate_hierarchical_config(config), ...
 end
 
 function testOutOfRangeSharedSeed(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.shared_seed = 2^40;
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -226,7 +236,7 @@ verifyError(testCase, @() validate_hierarchical_config(config), ...
 end
 
 function testOutOfRangeUserSeed(testCase)
-config = default_hierarchical_config();
+config = demo_hierarchical_config();
 config.user_seed = 2^40;
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
@@ -234,7 +244,7 @@ verifyError(testCase, @() validate_hierarchical_config(config), ...
 end
 
 function testNonscalarConfig(testCase)
-config = repmat(default_hierarchical_config(), 1, 2);
+config = repmat(demo_hierarchical_config(), 1, 2);
 
 verifyError(testCase, @() validate_hierarchical_config(config), ...
     "hierarchical:InvalidConfig");

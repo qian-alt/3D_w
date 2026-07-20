@@ -188,17 +188,22 @@ level keys nor individual ELUTs.
 
 ## 8. Compatibility and Configuration
 
-The default hierarchical workflow switches to key-ring mode. Fixed
-`layer_seeds` are removed from the default runtime path. A narrowly scoped
-legacy seed entry point may remain only where existing regression tests need
-to compare the pre-key-ring numerical baseline; it must be named and
+The default hierarchical parameter template switches to key-ring mode but
+contains no usable owner credential: its root key and IV fields are blank.
+The robust workflow requires one explicit config containing a valid owner
+key and IV. Public NIST inputs live only in `demo_hierarchical_config()` and
+the teaching script, where they provide reproducibility but no confidentiality.
+Fixed `layer_seeds` are removed from the default runtime path. A narrowly
+scoped legacy seed entry point may remain only where existing regression tests
+need to compare the pre-key-ring numerical baseline; it must be named and
 documented as non-cryptographic.
 
-`main_hierarchical.m` exposes `master_key_hex` and `master_iv_hex` in its
-parameter section, calls `Key_3L_Gen` after spherical preprocessing, and
-leaves the derived teaching variables visible in the MATLAB workspace. The
-robust workflow derives the same key ring internally but redacts it from
-`trial.mat` and client packages.
+`main_hierarchical.m` exposes conspicuously labeled public demonstration
+`master_key_hex` and `master_iv_hex` values, calls `Key_3L_Gen` after spherical
+preprocessing, and leaves the derived teaching variables visible in the
+MATLAB workspace. The robust workflow derives an owner-keyed ring internally
+but redacts it from `trial.mat` and client packages. Redaction does not make
+the public demonstration values confidential.
 
 README documentation distinguishes:
 
