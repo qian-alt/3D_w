@@ -13,7 +13,12 @@ end
 function testKnownMantissaWordsProduceExpectedBlocks(testCase)
 words = knownWords();
 r = typecast(words, "single");
-[expected_master, expected_trans] = expectedBlocksFromWords(words);
+% These literals were generated once with an independent bit-level
+% calculation from knownWords(), then committed as the test oracle.
+expected_master = uint8([1; 252; 7; 247; 138; 179; 119; 16; ...
+    101; 83; 185; 151; 119; 15; 70; 134]);
+expected_trans = uint8([0; 3; 255; 255; 10; 230; 110; 34; ...
+    206; 175; 115; 46; 238; 224; 197; 27]);
 
 [actual_master, actual_trans] = B0_3L_Gen(r);
 
@@ -87,12 +92,26 @@ verifyError(testCase, @() B0_3L_Gen(ones(18, 1)), ...
     "hierarchical:InsufficientAnchorData");
 end
 
+function testRejectsValuesThatBecomeNonfiniteAfterSingleConversion(testCase)
+r = ones(19, 1);
+r(1) = realmax("double");
+verifyError(testCase, @() B0_3L_Gen(r), ...
+    "hierarchical:InvalidAnchorInput");
+end
+
+function testRejectsValuesThatBecomeZeroAfterSingleConversion(testCase)
+r = ones(19, 1);
+r(1) = realmin("double");
+verifyError(testCase, @() B0_3L_Gen(r), ...
+    "hierarchical:InvalidAnchorInput");
+end
+
 function words = knownWords()
 words = uint32(hex2dec([
-    '3F800001'
-    '3F80027F'
-    '3F801555'
-    '3F802AAA'
+    '3F800000'
+    '3F80007F'
+    '3F803F80'
+    '3F807FFF'
     '3F803C3C'
     '3F8055AA'
     '3F806666'
@@ -108,34 +127,4 @@ words = uint32(hex2dec([
     '3F80F123'
     '3F80E321'
     '3F80FEDC']));
-end
-
-function [master_block, trans_block] = expectedBlocksFromWords(words)
-master_bits = false(19 * 7, 1);
-trans_bits = false(19 * 7, 1);
-
-for radius_index = 1:19
-    master_start = (radius_index - 1) * 7 + 1;
-    trans_start = (radius_index - 1) * 7 + 1;
-    master_bits(master_start:master_start + 6) = ...
-        logical(bitget(words(radius_index), 7:-1:1));
-    trans_bits(trans_start:trans_start + 6) = ...
-        logical(bitget(words(radius_index), 14:-1:8));
-end
-
-master_block = packMsbFirst(master_bits(1:128));
-trans_block = packMsbFirst(trans_bits(1:128));
-end
-
-function bytes = packMsbFirst(bits)
-bytes = zeros(16, 1, "uint8");
-for byte_index = 1:16
-    first_bit = (byte_index - 1) * 8 + 1;
-    value = uint8(0);
-    for bit_index = 1:8
-        value = bitor(value, bitshift( ...
-            uint8(bits(first_bit + bit_index - 1)), 8 - bit_index));
-    end
-    bytes(byte_index) = value;
-end
 end
