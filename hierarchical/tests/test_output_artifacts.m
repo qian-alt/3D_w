@@ -78,10 +78,10 @@ verifyEqual(testCase, string(mesh_folder), "");
 verifyEqual(testCase, string(mesh_stem) + string(mesh_extension), ...
     saved.public_config.mesh_name);
 
-forbidden = ["watermark", "seed", "path", "output_dir", "WLUT", ...
-    "LUT", "layers", "shared", "client_packages", "points", ...
-    "radii", "key"];
-all_names = lower(string(fieldnames(saved.public_config)));
+forbidden = ["watermark", "key", "iv", "anchor", "b0", "cipher", ...
+    "elut", "lut", "seed", "path", "output_dir", "layers", ...
+    "shared", "client_packages", "points", "radii"];
+all_names = lower(recursive_field_names(saved.public_config));
 for name = lower(forbidden)
     verifyFalse(testCase, any(contains(all_names, name)));
 end
@@ -94,10 +94,17 @@ public_numbers = [saved.public_config.L, ...
     saved.public_config.sigma.master, ...
     saved.public_config.sigma.trans, ...
     saved.public_config.sigma.suff];
-secret_seeds = [trial.config.layer_seeds.master, ...
-    trial.config.layer_seeds.trans, trial.config.layer_seeds.suff, ...
-    trial.config.shared_seed, trial.config.user_seed];
-verifyFalse(testCase, any(ismember(public_numbers, secret_seeds)));
+verifyFalse(testCase, isfield(trial.config, "layer_seeds"));
+reproducibility_seeds = [trial.config.shared_seed, trial.config.user_seed];
+verifyFalse(testCase, any(ismember(public_numbers, reproducibility_seeds)));
+verifyFalse(testCase, contains_exact_value( ...
+    saved, trial.config.master_key_hex));
+verifyFalse(testCase, contains_exact_value( ...
+    saved, trial.config.master_iv_hex));
+verifyFalse(testCase, contains_exact_value( ...
+    saved, Hex_To_Bytes(trial.config.master_key_hex)));
+verifyFalse(testCase, contains_exact_value( ...
+    saved, Hex_To_Bytes(trial.config.master_iv_hex)));
 end
 
 function testInvalidInputsFailBeforeCreatingOutputs(testCase)
@@ -339,7 +346,7 @@ clear cleanup
 end
 
 function trials = basic_invalid_trials(trial)
-trials = cell(7, 1);
+trials = cell(8, 1);
 trials{1} = rmfield(trial, "results");
 trials{2} = trial;
 trials{2}.points = rmfield(trial.points, "master");
@@ -352,7 +359,9 @@ trials{5}.mesh.connectivity(1, 1) = 0;
 trials{6} = trial;
 trials{6}.results = trial.results(:, 1:end - 1);
 trials{7} = trial;
-trials{7}.config = rmfield(trial.config, "layer_seeds");
+trials{7}.config = rmfield(trial.config, "master_key_hex");
+trials{8} = trial;
+trials{8}.config = rmfield(trial.config, "master_iv_hex");
 end
 
 function trials = domain_invalid_trials(trial)
@@ -454,5 +463,67 @@ end
 function remove_directory(path)
 if isfolder(path)
     rmdir(path, "s");
+end
+end
+
+function names = recursive_field_names(value)
+names = strings(0, 1);
+if isstruct(value)
+    for index = 1:numel(value)
+        fields = string(fieldnames(value(index)));
+        names = [names; fields]; %#ok<AGROW>
+        for field = fields'
+            names = [names; recursive_field_names( ...
+                value(index).(field))]; %#ok<AGROW>
+        end
+    end
+elseif istable(value)
+    fields = string(value.Properties.VariableNames)';
+    names = [names; fields];
+    for field = fields'
+        names = [names; recursive_field_names(value.(field))]; %#ok<AGROW>
+    end
+elseif iscell(value)
+    for index = 1:numel(value)
+        names = [names; recursive_field_names(value{index})]; %#ok<AGROW>
+    end
+end
+end
+
+function found = contains_exact_value(value, secret)
+if isstruct(value)
+    found = false;
+    for index = 1:numel(value)
+        fields = string(fieldnames(value(index)));
+        for field = fields'
+            if contains_exact_value(value(index).(field), secret)
+                found = true;
+                return
+            end
+        end
+    end
+elseif istable(value)
+    found = false;
+    for field = string(value.Properties.VariableNames)
+        if contains_exact_value(value.(field), secret)
+            found = true;
+            return
+        end
+    end
+elseif iscell(value)
+    found = false;
+    for index = 1:numel(value)
+        if contains_exact_value(value{index}, secret)
+            found = true;
+            return
+        end
+    end
+elseif (ischar(value) || isstring(value)) && ...
+        (ischar(secret) || isstring(secret))
+    found = any(string(value) == string(secret), "all");
+elseif isnumeric(value) && isnumeric(secret)
+    found = isequal(value(:), secret(:));
+else
+    found = false;
 end
 end

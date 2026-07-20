@@ -20,10 +20,11 @@ run("hierarchical/main_hierarchical.m")
 ```
 
 This script follows the original `main.m` style and leaves the three ELUTs,
-`G`/`index_G`, projection materials `SD_w`/`A`/`index_sd`, SKm keys,
-`delta`, the vertex permutation, the watermark and `WLUT`, three composite
-DLUTs, encrypted/decrypted radii and points, extracted watermarks and
-accuracies, and the metrics table in the current MATLAB workspace. Use
+the root key/IV inputs, the object-bound hierarchical key ring and its visible
+derived fields, `G`/`index_G`, projection materials `SD_w`/`A`/`index_sd`,
+SKm keys, `delta`, the vertex permutation, the watermark and `WLUT`, three
+composite DLUTs, encrypted/decrypted radii and points, extracted watermarks
+and accuracies, and the metrics table in the current MATLAB workspace. Use
 `main_hierarchical.m` for line-by-line study and debugging; use
 `run_hierarchical_demo()` for compact, validated programmatic execution and
 saving. By default, outputs go to `hierarchical/results/jixie_default`; files
@@ -48,19 +49,19 @@ is ordered as `state`, `mse`, `mae`, `snr_db`, `watermark_accuracy`,
 `encrypted`, `sufficient`, `transparent`, and `master`.
 
 The final layer standard deviations are `master = 0.05`, `trans = 0.05`, and
-`suff = 50`. Reproducibility seeds live in `default_hierarchical_config.m`:
-the layer seeds are `config.layer_seeds.master = 1101`,
-`config.layer_seeds.trans = 1102`, and `config.layer_seeds.suff = 1103`; the
-shared-material seed is `config.shared_seed = 2101`; and the watermark/user
-seed is `config.user_seed = 3101`.
+`suff = 50`. The 256-bit root key and 128-bit root IV live in
+`config.master_key_hex` and `config.master_iv_hex`; they derive an
+object-bound three-level key ring after mesh preprocessing. The non-secret
+reproducibility controls remain `config.shared_seed = 2101` for shared
+material and `config.user_seed = 3101` for the watermark.
 
 Each `runtime_seconds` value is one observed per-trial latency sample. These
 values are not comparative benchmarks and are expected to vary between runs.
 The fixed MATLAB seeds are reproducibility controls, not cryptographic keys.
-They remain in the local source configuration for prototype repeatability but
-are deliberately omitted from the shareable result artifact.
+Both seeds, the root key/IV, and the derived key ring are deliberately omitted
+from the shareable result artifact.
 
 Client packages contain one composite DLUT and only the projection material
 needed by that access level. They omit individual ELUTs, `G`, `A`, `delta`,
-and terminal owner keys. SHA-3/AES key derivation, secure client delivery,
-attack evaluation, and a multi-object study are outside this prototype.
+and owner-side key-ring material. Secure client delivery, attack evaluation,
+and a multi-object study are outside this prototype.

@@ -5,8 +5,8 @@ if ~isstruct(config) || ~isscalar(config)
 end
 
 required = ["mesh_path", "L", "Delta_num", "Delta", "T", "S", ...
-    "md", "len_skm", "num_vertex_w", "sigma", "layer_seeds", ...
-    "shared_seed", "user_seed", "output_dir"];
+    "md", "len_skm", "num_vertex_w", "sigma", "master_key_hex", ...
+    "master_iv_hex", "shared_seed", "user_seed", "output_dir"];
 for name = required
     if ~isfield(config, name)
         error("hierarchical:MissingConfigField", ...
@@ -46,7 +46,8 @@ for name = rng_seed_names
     end
 end
 
-validate_layer_seeds(config.layer_seeds);
+validate_root_hex(config.master_key_hex, 64);
+validate_root_hex(config.master_iv_hex, 32);
 
 if ~(config.L <= config.len_skm && config.len_skm <= config.md && ...
         config.md < config.num_vertex_w)
@@ -79,29 +80,26 @@ valid = isnumeric(value) && isreal(value) && isscalar(value) && ...
     isfinite(value) && value > 0 && value == floor(value);
 end
 
-function validate_layer_seeds(seeds)
-names = ["master", "trans", "suff"];
-valid_structure = isstruct(seeds) && isscalar(seeds) && ...
-    all(isfield(seeds, names));
-if ~valid_structure
-    error("hierarchical:InvalidIntegerParameter", ...
-        "Layer seeds must be integers from 1 through 2^32-1.");
+function validate_root_hex(value, expected_characters)
+valid_text = (isstring(value) && isscalar(value) && ~ismissing(value)) || ...
+    (ischar(value) && isrow(value));
+if ~valid_text || strlength(string(value)) ~= expected_characters
+    invalid_key_ring_input();
 end
 
-values = zeros(1, numel(names));
-for index = 1:numel(names)
-    value = seeds.(names(index));
-    if ~is_positive_integer_scalar(value) || value > 2^32 - 1
-        error("hierarchical:InvalidIntegerParameter", ...
-            "Layer seeds must be integers from 1 through 2^32-1.");
+try
+    Hex_To_Bytes(value);
+catch exception
+    if strcmp(exception.identifier, "hierarchical:InvalidHex")
+        invalid_key_ring_input();
     end
-    values(index) = value;
+    rethrow(exception);
+end
 end
 
-if numel(unique(values)) ~= numel(values)
-    error("hierarchical:DuplicateLayerSeeds", ...
-        "Layer seeds must be distinct.");
-end
+function invalid_key_ring_input()
+error("hierarchical:InvalidKeyRingInput", ...
+    "Master key and IV must be scalar hexadecimal text with exact lengths.");
 end
 
 function valid = has_valid_sigma_order(sigma)

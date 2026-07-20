@@ -17,9 +17,10 @@ num_vertex_w = 640;
 sigma_master = 0.05;
 sigma_trans = 0.05;
 sigma_suff = 50;
-seed_master = 1101;
-seed_trans = 1102;
-seed_suff = 1103;
+master_key_hex = ...
+    "603deb1015ca71be2b73aef0857d7781" + ...
+    "1f352c073b6108d72d9810a30914dff4";
+master_iv_hex = "000102030405060708090a0b0c0d0e0f";
 shared_seed = 2101;
 user_seed = 3101;
 mesh_path = fullfile(repo_dir, "jixie.stl");
@@ -45,8 +46,8 @@ config.len_skm = len_skm;
 config.num_vertex_w = num_vertex_w;
 config.sigma = struct("master", sigma_master, ...
     "trans", sigma_trans, "suff", sigma_suff);
-config.layer_seeds = struct("master", seed_master, ...
-    "trans", seed_trans, "suff", seed_suff);
+config.master_key_hex = master_key_hex;
+config.master_iv_hex = master_iv_hex;
 config.shared_seed = shared_seed;
 config.user_seed = user_seed;
 config.output_dir = output_dir;
@@ -91,10 +92,22 @@ r = r / (mean(r) / 1000);
 Points_r = [r .* sin(theta) .* cos(pha), ...
     r .* sin(theta) .* sin(pha), r .* cos(theta)];
 
+%% Generate SHA-3 hierarchical key ring.
+key_ring = Key_3L_Gen(r, master_key_hex, master_iv_hex);
+K_master = key_ring.K_master;
+K_trans = key_ring.K_trans;
+K_suff = key_ring.K_suff;
+IV_master = key_ring.IV_master;
+IV_trans = key_ring.IV_trans;
+IV_suff = key_ring.IV_suff;
+B0_master = key_ring.B0_master;
+B0_trans = key_ring.B0_trans;
+C0_master = key_ring.C0_master;
+C0_trans = key_ring.C0_trans;
+
 %% Generate three E-LUTs
 [ELUT_master, ELUT_trans, ELUT_suff] = ELUT_3L_Gen( ...
-    sigma_master, sigma_trans, sigma_suff, T, ...
-    seed_master, seed_trans, seed_suff);
+    sigma_master, sigma_trans, sigma_suff, T, key_ring);
 ELUT_sum = ELUT_master + ELUT_trans + ELUT_suff;
 
 %% Generate G and index_G

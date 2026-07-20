@@ -14,7 +14,7 @@ end
 function testThreeLayerElutMatchesReference(testCase)
 config = default_hierarchical_config();
 sigma = config.sigma;
-seeds = config.layer_seeds;
+seeds = legacy_layer_seeds();
 
 before = rng;
 cleanup = onCleanup(@() rng(before));
@@ -166,10 +166,10 @@ entry_rng = rng;
 cleanup = onCleanup(@() rng(entry_rng));
 config = default_hierarchical_config();
 sigma = config.sigma;
-seeds = config.layer_seeds;
+key_ring = Key_3L_Gen((900:918)', ...
+    config.master_key_hex, config.master_iv_hex);
 [ELUT_master, ELUT_trans, ELUT_suff] = ELUT_3L_Gen( ...
-    sigma.master, sigma.trans, sigma.suff, config.T, ...
-    seeds.master, seeds.trans, seeds.suff);
+    sigma.master, sigma.trans, sigma.suff, config.T, key_ring);
 rng(config.shared_seed, "twister");
 [G, ~] = G_Gen(config.T, config.L, config.S);
 stream = RandStream("mt19937ar", "Seed", config.user_seed);
@@ -213,7 +213,10 @@ verifyEmpty(testCase, listDirectoryEntries(existing_output));
 setenv("HIERARCHICAL_OUTPUT_DIR", temporary_output);
 actual = runTeachingScriptIsolated(script_path);
 
-required = ["ELUT_master", "ELUT_trans", "ELUT_suff", "ELUT_sum", ...
+required = ["master_key_hex", "master_iv_hex", "key_ring", ...
+    "K_master", "K_trans", "K_suff", "IV_master", "IV_trans", ...
+    "IV_suff", "B0_master", "B0_trans", "C0_master", "C0_trans", ...
+    "ELUT_master", "ELUT_trans", "ELUT_suff", "ELUT_sum", ...
     "G", "index_G", "SD_w", "A", "index_sd", "key_skm", ...
     "delta", "index_th", "w", "WLUT", "DLUT_suff", ...
     "DLUT_trans", "DLUT_master", "r_e", "r_d_suff", ...
@@ -221,6 +224,18 @@ required = ["ELUT_master", "ELUT_trans", "ELUT_suff", "ELUT_sum", ...
     "Points_d_trans", "Points_d_master", "accuracy_suff", ...
     "accuracy_trans", "accuracy_master", "results"];
 verifyTrue(testCase, all(isfield(actual, required)));
+verifyEqual(testCase, actual.master_key_hex, reference.config.master_key_hex);
+verifyEqual(testCase, actual.master_iv_hex, reference.config.master_iv_hex);
+verifyEqual(testCase, actual.key_ring, reference.key_ring);
+for name = ["K_master", "K_trans", "K_suff", ...
+        "IV_master", "IV_trans", "IV_suff", "B0_master", ...
+        "B0_trans", "C0_master", "C0_trans"]
+    verifyEqual(testCase, actual.(name), reference.key_ring.(name));
+end
+verifyEqual(testCase, actual.ELUT_master, reference.layers.master);
+verifyEqual(testCase, actual.ELUT_trans, reference.layers.trans);
+verifyEqual(testCase, actual.ELUT_suff, reference.layers.suff);
+verifyEqual(testCase, actual.w, reference.watermark);
 
 actual_results = actual.results;
 verifyEqual(testCase, actual_results.state, reference.results.state);
@@ -276,6 +291,19 @@ end
 function actual = runTeachingScriptIsolated(script_path)
 run(script_path);
 
+actual.master_key_hex = master_key_hex;
+actual.master_iv_hex = master_iv_hex;
+actual.key_ring = key_ring;
+actual.K_master = K_master;
+actual.K_trans = K_trans;
+actual.K_suff = K_suff;
+actual.IV_master = IV_master;
+actual.IV_trans = IV_trans;
+actual.IV_suff = IV_suff;
+actual.B0_master = B0_master;
+actual.B0_trans = B0_trans;
+actual.C0_master = C0_master;
+actual.C0_trans = C0_trans;
 actual.ELUT_master = ELUT_master;
 actual.ELUT_trans = ELUT_trans;
 actual.ELUT_suff = ELUT_suff;
@@ -351,4 +379,8 @@ while isempty(G_zero) == 0
     sum_G = sum(G);
     G_zero = find(sum_G < S);
 end
+end
+
+function seeds = legacy_layer_seeds()
+seeds = struct("master", 1101, "trans", 1102, "suff", 1103);
 end

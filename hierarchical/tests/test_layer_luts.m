@@ -13,11 +13,20 @@ end
 function testDefaultsAndDeterminism(testCase)
 config = default_hierarchical_config();
 verifyWarningFree(testCase, @() validate_hierarchical_config(config));
+verifyTrue(testCase, isfield(config, "master_key_hex"));
+verifyTrue(testCase, isfield(config, "master_iv_hex"));
+verifyFalse(testCase, isfield(config, "layer_seeds"));
+verifyEqual(testCase, config.master_key_hex, ...
+    "603deb1015ca71be2b73aef0857d7781" + ...
+    "1f352c073b6108d72d9810a30914dff4");
+verifyEqual(testCase, config.master_iv_hex, ...
+    "000102030405060708090a0b0c0d0e0f");
 
 before = rng;
-first = generate_layer_luts(config.T, config.sigma, config.layer_seeds);
+key_ring = keyed_test_ring();
+first = generate_layer_luts(config.T, config.sigma, key_ring);
 after = rng;
-second = generate_layer_luts(config.T, config.sigma, config.layer_seeds);
+second = generate_layer_luts(config.T, config.sigma, key_ring);
 
 verifyEqual(testCase, before, after);
 verifyEqual(testCase, first, second);
@@ -30,6 +39,26 @@ verifyNotEqual(testCase, first.trans, first.suff);
 verifyTrue(testCase, all(isfinite([first.master; first.trans; first.suff])));
 end
 
+function testInvalidRootKeyAndIvInputs(testCase)
+invalid_keys = {repmat('0', 1, 63), repmat('0', 1, 65), ...
+    [repmat('0', 1, 63), 'g'], ["00", "11"]};
+for index = 1:numel(invalid_keys)
+    config = default_hierarchical_config();
+    config.master_key_hex = invalid_keys{index};
+    verifyError(testCase, @() validate_hierarchical_config(config), ...
+        "hierarchical:InvalidKeyRingInput");
+end
+
+invalid_ivs = {repmat('0', 1, 31), repmat('0', 1, 33), ...
+    [repmat('0', 1, 31), 'g'], ["00", "11"]};
+for index = 1:numel(invalid_ivs)
+    config = default_hierarchical_config();
+    config.master_iv_hex = invalid_ivs{index};
+    verifyError(testCase, @() validate_hierarchical_config(config), ...
+        "hierarchical:InvalidKeyRingInput");
+end
+end
+
 function testInvalidSigmaOrder(testCase)
 config = default_hierarchical_config();
 config.sigma.trans = 100;
@@ -37,7 +66,7 @@ config.sigma.trans = 100;
 verifyError(testCase, @() validate_hierarchical_config(config), ...
     "hierarchical:InvalidSigmaOrder");
 verifyError(testCase, ...
-    @() generate_layer_luts(config.T, config.sigma, config.layer_seeds), ...
+    @() generate_layer_luts(config.T, config.sigma, legacy_layer_seeds()), ...
     "hierarchical:InvalidSigmaOrder");
 end
 
@@ -76,7 +105,7 @@ for index = 1:numel(field_names)
     verifyError(testCase, @() validate_hierarchical_config(config), ...
         "hierarchical:InvalidSigmaOrder");
     verifyError(testCase, @() generate_layer_luts( ...
-        config.T, config.sigma, config.layer_seeds), ...
+        config.T, config.sigma, legacy_layer_seeds()), ...
         "hierarchical:InvalidSigmaOrder");
 end
 end
@@ -88,7 +117,7 @@ config.sigma = rmfield(config.sigma, "suff");
 verifyError(testCase, @() validate_hierarchical_config(config), ...
     "hierarchical:InvalidSigmaOrder");
 verifyError(testCase, @() generate_layer_luts( ...
-    config.T, config.sigma, config.layer_seeds), ...
+    config.T, config.sigma, legacy_layer_seeds()), ...
     "hierarchical:InvalidSigmaOrder");
 end
 
@@ -103,52 +132,47 @@ for index = 1:numel(field_names)
     verifyError(testCase, @() validate_hierarchical_config(config), ...
         "hierarchical:InvalidSigmaOrder");
     verifyError(testCase, @() generate_layer_luts( ...
-        config.T, config.sigma, config.layer_seeds), ...
+        config.T, config.sigma, legacy_layer_seeds()), ...
         "hierarchical:InvalidSigmaOrder");
 end
 end
 
-function testDuplicateLayerSeeds(testCase)
+function testLegacyDuplicateLayerSeeds(testCase)
 config = default_hierarchical_config();
-config.layer_seeds.suff = config.layer_seeds.master;
+seeds = legacy_layer_seeds();
+seeds.suff = seeds.master;
 
-verifyError(testCase, @() validate_hierarchical_config(config), ...
+verifyError(testCase, @() generate_layer_luts( ...
+    config.T, config.sigma, seeds), ...
     "hierarchical:DuplicateLayerSeeds");
-verifyError(testCase, @() generate_layer_luts( ...
-    config.T, config.sigma, config.layer_seeds), ...
-    "hierarchical:DuplicateLayerSeeds");
 end
 
-function testOutOfRangeLayerSeed(testCase)
+function testLegacyOutOfRangeLayerSeed(testCase)
 config = default_hierarchical_config();
-config.layer_seeds.master = 2^40;
+seeds = legacy_layer_seeds();
+seeds.master = 2^40;
 
-verifyError(testCase, @() validate_hierarchical_config(config), ...
-    "hierarchical:InvalidIntegerParameter");
 verifyError(testCase, @() generate_layer_luts( ...
-    config.T, config.sigma, config.layer_seeds), ...
+    config.T, config.sigma, seeds), ...
     "hierarchical:InvalidIntegerParameter");
 end
 
-function testMalformedLayerSeed(testCase)
+function testLegacyMalformedLayerSeed(testCase)
 config = default_hierarchical_config();
-config.layer_seeds.trans = [1102, 1103];
+seeds = legacy_layer_seeds();
+seeds.trans = [1102, 1103];
 
-verifyError(testCase, @() validate_hierarchical_config(config), ...
-    "hierarchical:InvalidIntegerParameter");
 verifyError(testCase, @() generate_layer_luts( ...
-    config.T, config.sigma, config.layer_seeds), ...
+    config.T, config.sigma, seeds), ...
     "hierarchical:InvalidIntegerParameter");
 end
 
-function testMissingLayerSeedField(testCase)
+function testLegacyMissingLayerSeedField(testCase)
 config = default_hierarchical_config();
-config.layer_seeds = rmfield(config.layer_seeds, "trans");
+seeds = rmfield(legacy_layer_seeds(), "trans");
 
-verifyError(testCase, @() validate_hierarchical_config(config), ...
-    "hierarchical:InvalidIntegerParameter");
 verifyError(testCase, @() generate_layer_luts( ...
-    config.T, config.sigma, config.layer_seeds), ...
+    config.T, config.sigma, seeds), ...
     "hierarchical:InvalidIntegerParameter");
 end
 
@@ -156,17 +180,18 @@ function testInvalidGeneratorT(testCase)
 config = default_hierarchical_config();
 
 verifyError(testCase, @() generate_layer_luts( ...
-    0, config.sigma, config.layer_seeds), ...
+    0, config.sigma, legacy_layer_seeds()), ...
     "hierarchical:InvalidIntegerParameter");
 end
 
-function testSeedLocality(testCase)
+function testLegacySeedLocality(testCase)
 config = default_hierarchical_config();
 names = ["master", "trans", "suff"];
-baseline = generate_layer_luts(config.T, config.sigma, config.layer_seeds);
+seeds = legacy_layer_seeds();
+baseline = generate_layer_luts(config.T, config.sigma, seeds);
 
 for changed_index = 1:numel(names)
-    changed_seeds = config.layer_seeds;
+    changed_seeds = seeds;
     changed_name = names(changed_index);
     changed_seeds.(changed_name) = changed_seeds.(changed_name) + 100;
     changed = generate_layer_luts(config.T, config.sigma, changed_seeds);
@@ -371,4 +396,8 @@ key_ring = struct( ...
     "K_master", uint8(0:31)', ...
     "K_trans", uint8(32:63)', ...
     "K_suff", uint8(64:95)');
+end
+
+function seeds = legacy_layer_seeds()
+seeds = struct("master", 1101, "trans", 1102, "suff", 1103);
 end
