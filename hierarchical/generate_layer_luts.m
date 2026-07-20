@@ -1,4 +1,4 @@
-function layers = generate_layer_luts(T, sigma, seeds)
+function layers = generate_layer_luts(T, sigma, key_material)
 if ~is_positive_integer_scalar(T)
     error("hierarchical:InvalidIntegerParameter", ...
         "T must be a finite positive integer.");
@@ -9,17 +9,57 @@ if ~has_valid_sigma_order(sigma)
     error("hierarchical:InvalidSigmaOrder", ...
         "Expected 0 < sigma.master <= sigma.trans <= sigma.suff.");
 end
-validate_layer_seeds(seeds);
-
 layers = struct();
-for name = names
-    stream = RandStream("mt19937ar", "Seed", seeds.(name));
-    layers.(name) = sigma.(name) .* randn(stream, T, 1);
+if is_key_ring_candidate(key_material)
+    validate_key_ring(key_material);
+    for name = names
+        key_name = "K_" + name;
+        layers.(name) = sigma.(name) .* ...
+            Key_Stream_Gen(key_material.(key_name), name, T);
+    end
+else
+    validate_layer_seeds(key_material);
+    for name = names
+        % Legacy seeds are non-cryptographic and retained temporarily for
+        % baseline compatibility until the workflow moves to key rings.
+        stream = RandStream("mt19937ar", "Seed", key_material.(name));
+        layers.(name) = sigma.(name) .* randn(stream, T, 1);
+    end
 end
 
 if any(~isfinite([layers.master; layers.trans; layers.suff]))
     error("hierarchical:InvalidLayerLut", ...
         "Generated ELUT contains NaN or Inf.");
+end
+
+function valid = is_key_ring_candidate(value)
+key_names = ["K_master", "K_trans", "K_suff"];
+seed_names = ["master", "trans", "suff"];
+valid = isstruct(value) && isscalar(value) && ...
+    (any(isfield(value, key_names)) || ~any(isfield(value, seed_names)));
+end
+
+function validate_key_ring(key_ring)
+names = ["master", "trans", "suff"];
+key_names = "K_" + names;
+if ~(isstruct(key_ring) && isscalar(key_ring) && all(isfield(key_ring, key_names)))
+    invalid_key_ring();
+end
+
+for index = 1:numel(key_names)
+    key = key_ring.(key_names(index));
+    valid = isa(key, "uint8") && isreal(key) && isvector(key) && ...
+        numel(key) == 32 && (isequal(size(key), [32, 1]) || ...
+        isequal(size(key), [1, 32]));
+    if ~valid
+        invalid_key_ring();
+    end
+end
+end
+
+function invalid_key_ring()
+error("hierarchical:InvalidKeyRing", ...
+    "Key ring must contain 32-byte uint8 K_master, K_trans, and K_suff fields.");
 end
 end
 
