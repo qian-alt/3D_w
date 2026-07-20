@@ -242,6 +242,18 @@ for level = ["master", "trans", "suff"]
 end
 end
 
+function testKeyStreamUniformEndpointsStayInOpenInterval(testCase)
+lower = Key_Stream_Uniform(0);
+upper = Key_Stream_Uniform(2^53 - 1);
+
+verifyEqual(testCase, lower, 2^-54);
+verifyEqual(testCase, upper, 1 - eps(1) / 2);
+verifyGreaterThan(testCase, lower, 0);
+verifyLessThan(testCase, lower, 1);
+verifyGreaterThan(testCase, upper, 0);
+verifyLessThan(testCase, upper, 1);
+end
+
 function testKeyStreamIsDeterministicAndPreservesGlobalRng(testCase)
 key = uint8(0:31)';
 rng(20260720, "twister");

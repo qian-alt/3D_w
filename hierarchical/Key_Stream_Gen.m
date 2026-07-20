@@ -70,5 +70,5 @@ for index = 1:6
     prefix = prefix * 256 + double(group(index));
 end
 value = prefix * 32 + floor(double(group(7)) / 8);
-u = (value + 0.5) / 2^53;
+u = Key_Stream_Uniform(value);
 end
