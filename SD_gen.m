@@ -1,5 +1,5 @@
 function [SD_w, A, index] = SD_gen(num_vertex_w, md, len_skm)
-
+% 生成正交投影方向和秘密投影方向和秘密投影方向在所有方向的位置
 SD_w = rand(num_vertex_w, md+1);
 SD_w = orth(SD_w);
 SD_w(:,1) = [];
