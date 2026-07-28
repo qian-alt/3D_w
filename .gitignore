@@ -1,2 +1,4 @@
-.worktrees/
-hierarchical/results/
+results/
+figures/
+*.asv
+desktop.ini

@@ -10,8 +10,8 @@ pho_q = Delta * round((pho + delta) / Delta) - delta;
 %     pho(i) = dot(orginal, A(:,i));
 %     pho_q(i) = (Delta * round((pho(i) - delta(i)) / Delta) + delta(i));
 % end
-% 
-% 
+%
+%
 [~,len_skm] = size(A);
 [M,N] = size(r_i);
 r_vec = zeros(M,N);

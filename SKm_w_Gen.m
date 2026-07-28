@@ -1,11 +1,11 @@
-function SKm_w = SKm_w_Gen(index_G, md, len_skm, S, index_sd, L, key_skm)
-
+function SKm_w = SKm_w_Gen(index_G, md, len_skm, S, index_sd, L, key_skm)% 为每个秘密投影方向选择LUT索引
+% 记录 A 中每个检测方向在 SD_w 中的位置
 rng(key_skm);
 SKm_w = zeros(len_skm*S,1);
 section = floor(md/len_skm);
 flag = 1;
-h = 1;
-k = 1;
+h = 1;%寻找 index_sd 中的第几个秘密方向
+k = 1;%记录到第几个指纹比特
 for i = 1 : md
     if i <= section * len_skm
         source = find(index_G == h);

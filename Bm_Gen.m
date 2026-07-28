@@ -1,5 +1,5 @@
 function Bm = Bm_Gen( M, T, S, SKm )
-
+% 记录投影方向选择了哪些LUT条目
 Bm=zeros(M,T);
 for i=1:M
     for k=1:S
